@@ -1,0 +1,82 @@
+import type {
+  ISODate,
+  PlannerList,
+  Recurrence,
+  RolloverResult,
+  SearchFilters,
+  SearchHit,
+  Subtask,
+  SubtaskPatch,
+  Task,
+  TaskPatch,
+  UserSettings,
+} from "../types";
+
+export interface TaskQuery {
+  /** Scheduled tasks with from <= scheduled_date <= to. */
+  from: ISODate;
+  to: ISODate;
+  /** Also return every unscheduled task (all lists). */
+  includeUnscheduled: boolean;
+}
+
+export interface NewTask {
+  list_id: string;
+  title: string;
+  scheduled_date: ISODate | null;
+  position: number;
+  notes?: Task["notes"];
+  notes_text?: string;
+  recurrence_id?: string | null;
+}
+
+export type NewList = Pick<PlannerList, "name" | "emoji" | "color" | "position">;
+export type ListPatch = Partial<Pick<PlannerList, "name" | "emoji" | "color" | "position">>;
+export type NewRecurrence = Omit<Recurrence, "id" | "exdates">;
+export type RecurrencePatch = Partial<Omit<Recurrence, "id">>;
+export type TemplatePatch = Partial<Pick<Task, "title" | "notes" | "notes_text" | "list_id">>;
+
+/**
+ * Everything the planner reads or writes goes through this interface.
+ * Implemented by `supabaseStore` (production) and `localStore` (demo mode).
+ */
+export interface PlannerStore {
+  getSettings(): Promise<UserSettings>;
+  updateSettings(patch: Partial<UserSettings>): Promise<UserSettings>;
+
+  listLists(): Promise<PlannerList[]>;
+  createList(input: NewList): Promise<PlannerList>;
+  updateList(id: string, patch: ListPatch): Promise<PlannerList>;
+  /** Tasks of the deleted list move to the default list. */
+  deleteList(id: string): Promise<void>;
+
+  listTasks(query: TaskQuery): Promise<Task[]>;
+  createTask(input: NewTask): Promise<Task>;
+  updateTask(id: string, patch: TaskPatch): Promise<Task>;
+  /** Changes day/list/position. Moving a recurring instance off its date detaches it. */
+  moveTask(id: string, target: Pick<Task, "scheduled_date" | "list_id" | "position">): Promise<Task>;
+  /** Completing an unscheduled task also schedules it for `today`. */
+  setTaskDone(id: string, done: boolean, today: ISODate): Promise<Task>;
+  /** Batch position update, used to rebalance a container. */
+  reorder(updates: { id: string; position: number }[]): Promise<void>;
+  deleteTask(id: string): Promise<void>;
+
+  createSubtask(input: Pick<Subtask, "task_id" | "title" | "position">): Promise<Subtask>;
+  updateSubtask(id: string, patch: SubtaskPatch): Promise<Subtask>;
+  deleteSubtask(id: string): Promise<void>;
+
+  listRecurrences(): Promise<Recurrence[]>;
+  createRecurrence(input: NewRecurrence): Promise<Recurrence>;
+  updateRecurrence(id: string, patch: RecurrencePatch): Promise<Recurrence>;
+  /** Copies template fields onto open instances scheduled after `afterDate`. */
+  updateFutureInstances(recurrenceId: string, afterDate: ISODate, patch: TemplatePatch): Promise<void>;
+  /** Deletes open instances scheduled on or after `fromDate`. */
+  deleteOpenInstances(recurrenceId: string, fromDate: ISODate): Promise<void>;
+  /** Creates missing recurring instances inside the window; returns how many. */
+  materialize(from: ISODate, to: ISODate): Promise<number>;
+
+  rollover(dryRun: boolean): Promise<RolloverResult>;
+  search(query: string, filters: SearchFilters): Promise<SearchHit[]>;
+
+  signOut(): Promise<void>;
+}

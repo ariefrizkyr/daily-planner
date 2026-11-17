@@ -1,0 +1,200 @@
+"use client";
+
+import { CheckCircle2, Repeat, Search, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Popover } from "@/components/ui/popover";
+import { ListLabel } from "@/components/planner/list-label";
+import { useView } from "@/components/planner/view-context";
+import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
+import { relativeDayLabel } from "@/lib/dates";
+import { hasActiveFilters, snippetFor } from "@/lib/search";
+import type { SearchFilters, SearchHit } from "@/lib/types";
+
+interface SearchBarProps {
+  query: string;
+  filters: SearchFilters;
+  onQueryChange: (query: string) => void;
+  compact?: boolean;
+}
+
+function isTyping(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return Boolean(el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)));
+}
+
+export function SearchBar({ query, filters, onQueryChange, compact = false }: SearchBarProps) {
+  const { search, openTask, setActiveList } = usePlanner();
+  const { lists, today } = usePlannerState();
+  const { scrollToDate, setMobileTab } = useView();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(query !== "");
+  const [open, setOpen] = useState(false);
+  const [results, setResults] = useState<{ key: string; hits: SearchHit[] } | null>(null);
+  const [error, setError] = useState(false);
+  const active = query.trim() !== "" || hasActiveFilters(filters);
+  const key = JSON.stringify([query.trim(), filters]);
+
+  // "/" focuses search when the user isn't typing somewhere else.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || isTyping(event.target)) return;
+      event.preventDefault();
+      setExpanded(true);
+      requestAnimationFrame(() => inputRef.current?.focus());
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const hits = await search(query, filters);
+        if (!cancelled) {
+          setResults({ key, hits });
+          setError(false);
+        }
+      } catch {
+        if (!cancelled) setError(true);
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [active, key, query, filters, search]);
+
+  const reveal = (hit: SearchHit) => {
+    setOpen(false);
+    if (hit.scheduled_date) {
+      setMobileTab("days");
+      scrollToDate(hit.scheduled_date);
+    } else {
+      setActiveList(hit.list_id);
+      setMobileTab("lists");
+    }
+    openTask(hit.id);
+  };
+
+  const hits = results?.hits ?? [];
+  const loading = active && results?.key !== key && !error;
+
+  if (compact && !expanded) {
+    return (
+      <button
+        type="button"
+        aria-label="Search"
+        onClick={() => {
+          setExpanded(true);
+          requestAnimationFrame(() => inputRef.current?.focus());
+        }}
+        className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-ink-muted hover:bg-card hover:text-ink"
+      >
+        <Search size={18} aria-hidden />
+      </button>
+    );
+  }
+
+  return (
+    <div
+      ref={anchorRef}
+      className={`flex h-10 items-center gap-2 rounded-xl border border-line bg-card/60 px-3 focus-within:border-accent pointer-coarse:h-11 ${
+        compact ? "absolute inset-x-2 top-1/2 z-30 -translate-y-1/2 bg-card shadow-lift" : "w-full max-w-xs"
+      }`}
+    >
+      <Search size={15} className="shrink-0 text-ink-faint" aria-hidden />
+      <input
+        ref={inputRef}
+        type="search"
+        role="combobox"
+        aria-expanded={open && active}
+        aria-controls="search-results"
+        aria-label="Search tasks, notes and subtasks"
+        placeholder="Search  /"
+        value={query}
+        onChange={(e) => {
+          onQueryChange(e.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && hits[0]) reveal(hits[0]);
+          if (e.key === "Escape") {
+            setOpen(false);
+            if (compact) setExpanded(false);
+          }
+        }}
+        className="h-full min-w-0 flex-1 bg-transparent text-base text-ink placeholder:text-ink-faint focus:outline-none md:text-sm [&::-webkit-search-cancel-button]:hidden"
+      />
+      {(query || compact) && (
+        <button
+          type="button"
+          aria-label="Clear search"
+          onClick={() => {
+            onQueryChange("");
+            if (compact) setExpanded(false);
+          }}
+          className="rounded-lg p-1 text-ink-faint hover:text-ink"
+        >
+          <X size={14} aria-hidden />
+        </button>
+      )}
+      <Popover
+        anchorRef={anchorRef}
+        open={open && active}
+        onClose={() => setOpen(false)}
+        label="Search results"
+        autoFocus={false}
+        className="w-[min(28rem,calc(100vw-16px))]"
+      >
+        <div id="search-results" className="max-h-[60vh] overflow-y-auto">
+          {error ? (
+            <p className="px-3 py-4 text-sm text-ink-muted">Search is unavailable right now.</p>
+          ) : loading && !hits.length ? (
+            <p className="px-3 py-4 text-sm text-ink-muted">Searching…</p>
+          ) : hits.length === 0 ? (
+            <p className="px-3 py-4 text-sm text-ink-muted">No matching tasks.</p>
+          ) : (
+            <ul className="flex flex-col">
+              {hits.map((hit) => {
+                const snippet = snippetFor(hit, query);
+                const list = lists.find((l) => l.id === hit.list_id);
+                return (
+                  <li key={hit.id}>
+                    <button
+                      type="button"
+                      onClick={() => reveal(hit)}
+                      className="flex w-full flex-col gap-0.5 rounded-xl px-3 py-2.5 text-left hover:bg-card-hover"
+                    >
+                      <span className="flex items-center gap-2">
+                        {hit.done && <CheckCircle2 size={14} className="shrink-0 text-done" aria-label="Done" />}
+                        <span className={`truncate ${hit.done ? "text-done-ink" : "text-ink"}`}>{hit.title}</span>
+                        {hit.recurrence_id && <Repeat size={12} className="shrink-0 text-ink-faint" aria-label="Repeats" />}
+                      </span>
+                      {snippet && (
+                        <span className="truncate text-xs text-ink-muted">
+                          {snippet.source === "subtask" && "Subtask: "}
+                          {snippet.before}
+                          <mark className="rounded bg-accent-soft px-0.5 text-ink">{snippet.match}</mark>
+                          {snippet.after}
+                        </span>
+                      )}
+                      <span className="flex items-center gap-2 text-xs text-ink-faint">
+                        {list && <ListLabel list={list} />}
+                        <span aria-hidden>·</span>
+                        <span>{hit.scheduled_date && today ? relativeDayLabel(hit.scheduled_date, today) : "Unscheduled"}</span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </Popover>
+    </div>
+  );
+}

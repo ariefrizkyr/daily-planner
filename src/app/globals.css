@@ -1,0 +1,198 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Mobile layout is <= 768px (useIsMobile), so desktop styles start at 769px. */
+@theme {
+  --breakpoint-md: 769px;
+}
+
+/* Design tokens. Light: warm off-white paper. Dark: soft charcoal. */
+:root {
+  --bg: #f6f3ee;
+  --panel: #efebe4;
+  --card: #fdfbf8;
+  --card-hover: #f9f6f1;
+  --ink: #34312c;
+  --ink-muted: #7d776d;
+  --ink-faint: #a8a296;
+  --line: #e4ded3;
+  --accent: #6e8c70;
+  --accent-ink: #fbfaf7;
+  --accent-soft: #e4ebe0;
+  --done: #5f8a63;
+  --done-bg: #ebf2e6;
+  --done-ink: #4f6f52;
+  --warn-soft: #f6ebd6;
+  --warn-ink: #85663a;
+  --today: #f1ede4;
+  --shadow: 0 1px 2px rgb(60 50 30 / 0.05), 0 4px 14px rgb(60 50 30 / 0.04);
+  --shadow-lift: 0 10px 30px rgb(60 50 30 / 0.12);
+
+  --tint-sage: #e3ebdf;
+  --tint-sage-ink: #557058;
+  --tint-sky: #e0e9f0;
+  --tint-sky-ink: #4f6a80;
+  --tint-lavender: #e8e4f0;
+  --tint-lavender-ink: #6a5f84;
+  --tint-rose: #f2e3e3;
+  --tint-rose-ink: #8a5d5d;
+  --tint-sand: #f1eadb;
+  --tint-sand-ink: #7d6a45;
+  --tint-clay: #f0e2d8;
+  --tint-clay-ink: #87604a;
+
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #1f1f1d;
+  --panel: #252523;
+  --card: #2c2c29;
+  --card-hover: #31312e;
+  --ink: #e7e3da;
+  --ink-muted: #a29d92;
+  --ink-faint: #75716a;
+  --line: #3a3935;
+  --accent: #91ad90;
+  --accent-ink: #1f1f1d;
+  --accent-soft: #303a2f;
+  --done: #93b893;
+  --done-bg: #2b3429;
+  --done-ink: #a9c6a7;
+  --warn-soft: #3a3326;
+  --warn-ink: #d8bb85;
+  --today: #262624;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  --shadow-lift: 0 12px 32px rgb(0 0 0 / 0.45);
+
+  --tint-sage: #2f3a2f;
+  --tint-sage-ink: #a6c2a4;
+  --tint-sky: #2b3540;
+  --tint-sky-ink: #a3bdd3;
+  --tint-lavender: #352f40;
+  --tint-lavender-ink: #bfb2d9;
+  --tint-rose: #3d2e2e;
+  --tint-rose-ink: #d8b0b0;
+  --tint-sand: #3a3428;
+  --tint-sand-ink: #d6c39b;
+  --tint-clay: #3c3029;
+  --tint-clay-ink: #d7b29a;
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-card: var(--card);
+  --color-card-hover: var(--card-hover);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-done: var(--done);
+  --color-done-bg: var(--done-bg);
+  --color-done-ink: var(--done-ink);
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-ink: var(--warn-ink);
+  --color-today: var(--today);
+  --shadow-soft: var(--shadow);
+  --shadow-lift: var(--shadow-lift);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --radius-card: 14px;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+/* Gentle transitions only; none at all for reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Rich-text notes (Tiptap). Preflight removes list styles, so restore them
+   with distinct markers per nesting level. */
+.notes-content {
+  min-height: 7rem;
+  outline: none;
+}
+.notes-content > * + * {
+  margin-top: 0.4rem;
+}
+.notes-content ul,
+.notes-content ol {
+  padding-left: 1.4rem;
+}
+.notes-content ul {
+  list-style: disc;
+}
+.notes-content ul ul {
+  list-style: circle;
+}
+.notes-content ul ul ul {
+  list-style: square;
+}
+.notes-content ol {
+  list-style: decimal;
+}
+.notes-content ol ol {
+  list-style: lower-alpha;
+}
+.notes-content ol ol ol {
+  list-style: lower-roman;
+}
+.notes-content li > p {
+  margin: 0.1rem 0;
+}
+.notes-content a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.notes-content s {
+  color: var(--ink-muted);
+}
+.notes-content p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--ink-faint);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}

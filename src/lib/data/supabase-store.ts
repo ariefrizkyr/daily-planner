@@ -1,0 +1,248 @@
+import type { PostgrestError } from "@supabase/supabase-js";
+import { createClient } from "../supabase/client";
+import { completionPatch } from "../rules";
+import type {
+  ListColor,
+  PlannerList,
+  Recurrence,
+  RolloverResult,
+  SearchHit,
+  Subtask,
+  Task,
+  UserSettings,
+} from "../types";
+import type { PlannerStore } from "./store";
+
+type Row = Record<string, unknown>;
+
+function must<T>(res: { data: T; error: PostgrestError | null }): NonNullable<T> {
+  if (res.error) throw new Error(res.error.message);
+  return res.data as NonNullable<T>;
+}
+
+const TASK_SELECT = "*, subtasks(*)";
+const LIST_COLUMNS = "id, name, emoji, color, is_default, position";
+const SUBTASK_COLUMNS = "id, task_id, title, done, position";
+const RECURRENCE_COLUMNS = "id, list_id, rrule, dtstart, until, exdates, title, notes, notes_text";
+
+function toList(row: Row): PlannerList {
+  return {
+    id: row.id as string,
+    name: row.name as string,
+    emoji: (row.emoji as string | null) ?? null,
+    color: (row.color as ListColor | null) ?? null,
+    is_default: Boolean(row.is_default),
+    position: Number(row.position),
+  };
+}
+
+function toSubtask(row: Row): Subtask {
+  return {
+    id: row.id as string,
+    task_id: row.task_id as string,
+    title: row.title as string,
+    done: Boolean(row.done),
+    position: Number(row.position),
+  };
+}
+
+function toTask(row: Row): Task {
+  const subtasks = ((row.subtasks as Row[] | undefined) ?? []).map(toSubtask);
+  return {
+    id: row.id as string,
+    list_id: row.list_id as string,
+    title: row.title as string,
+    notes: (row.notes as Task["notes"]) ?? null,
+    notes_text: (row.notes_text as string) ?? "",
+    scheduled_date: (row.scheduled_date as string | null) ?? null,
+    position: Number(row.position),
+    done: Boolean(row.done),
+    done_at: (row.done_at as string | null) ?? null,
+    rolled_over_count: Number(row.rolled_over_count ?? 0),
+    recurrence_id: (row.recurrence_id as string | null) ?? null,
+    created_at: row.created_at as string,
+    subtasks: subtasks.sort((a, b) => a.position - b.position),
+  };
+}
+
+function toRecurrence(row: Row): Recurrence {
+  return {
+    id: row.id as string,
+    list_id: row.list_id as string,
+    rrule: row.rrule as string,
+    dtstart: row.dtstart as string,
+    until: (row.until as string | null) ?? null,
+    exdates: (row.exdates as string[] | null) ?? [],
+    title: row.title as string,
+    notes: (row.notes as Recurrence["notes"]) ?? null,
+    notes_text: (row.notes_text as string) ?? "",
+  };
+}
+
+function toSettings(row: Row): UserSettings {
+  return {
+    rollover_mode: row.rollover_mode as UserSettings["rollover_mode"],
+    rollover_destination: row.rollover_destination as UserSettings["rollover_destination"],
+    rollover_time: String(row.rollover_time ?? "00:00").slice(0, 5),
+    timezone: (row.timezone as string | null) ?? null,
+    move_done_to_bottom: Boolean(row.move_done_to_bottom),
+    last_rollover_date: (row.last_rollover_date as string | null) ?? null,
+  };
+}
+
+export function createSupabaseStore(): PlannerStore {
+  const sb = createClient();
+
+  const store: PlannerStore = {
+    async getSettings() {
+      return toSettings(must(await sb.from("user_settings").select("*").single()));
+    },
+    async updateSettings(patch) {
+      const { data: auth } = await sb.auth.getUser();
+      const row = must(
+        await sb.from("user_settings").update(patch).eq("user_id", auth.user?.id ?? "").select("*").single(),
+      );
+      return toSettings(row);
+    },
+
+    async listLists() {
+      const rows = must(await sb.from("lists").select(LIST_COLUMNS).order("position"));
+      return rows.map(toList);
+    },
+    async createList(input) {
+      return toList(must(await sb.from("lists").insert(input).select(LIST_COLUMNS).single()));
+    },
+    async updateList(id, patch) {
+      return toList(must(await sb.from("lists").update(patch).eq("id", id).select(LIST_COLUMNS).single()));
+    },
+    async deleteList(id) {
+      must(await sb.from("lists").delete().eq("id", id));
+    },
+
+    async listTasks({ from, to, includeUnscheduled }) {
+      const [scheduled, unscheduled] = await Promise.all([
+        sb.from("tasks").select(TASK_SELECT).gte("scheduled_date", from).lte("scheduled_date", to),
+        includeUnscheduled
+          ? sb.from("tasks").select(TASK_SELECT).is("scheduled_date", null)
+          : Promise.resolve({ data: [] as Row[], error: null }),
+      ]);
+      return [...must(scheduled), ...must(unscheduled)].map(toTask);
+    },
+    async createTask(input) {
+      return toTask(must(await sb.from("tasks").insert(input).select(TASK_SELECT).single()));
+    },
+    async updateTask(id, patch) {
+      return toTask(must(await sb.from("tasks").update(patch).eq("id", id).select(TASK_SELECT).single()));
+    },
+    async moveTask(id, target) {
+      // The tasks_detach_moved_occurrence trigger handles recurring instances.
+      return store.updateTask(id, target);
+    },
+    async setTaskDone(id, done, today) {
+      const task = toTask(must(await sb.from("tasks").select(TASK_SELECT).eq("id", id).single()));
+      let todayPositions: number[] = [];
+      if (done && task.scheduled_date === null) {
+        const rows = must(await sb.from("tasks").select("position").eq("scheduled_date", today));
+        todayPositions = rows.map((r) => Number(r.position));
+      }
+      return store.updateTask(id, completionPatch(task, done, today, todayPositions));
+    },
+    async reorder(updates) {
+      const results = await Promise.all(
+        updates.map(({ id, position }) => sb.from("tasks").update({ position }).eq("id", id)),
+      );
+      results.forEach((res) => must(res));
+    },
+    async deleteTask(id) {
+      must(await sb.from("tasks").delete().eq("id", id));
+    },
+
+    async createSubtask(input) {
+      return toSubtask(must(await sb.from("subtasks").insert(input).select(SUBTASK_COLUMNS).single()));
+    },
+    async updateSubtask(id, patch) {
+      return toSubtask(
+        must(await sb.from("subtasks").update(patch).eq("id", id).select(SUBTASK_COLUMNS).single()),
+      );
+    },
+    async deleteSubtask(id) {
+      must(await sb.from("subtasks").delete().eq("id", id));
+    },
+
+    async listRecurrences() {
+      return must(await sb.from("recurrences").select(RECURRENCE_COLUMNS)).map(toRecurrence);
+    },
+    async createRecurrence(input) {
+      return toRecurrence(must(await sb.from("recurrences").insert(input).select(RECURRENCE_COLUMNS).single()));
+    },
+    async updateRecurrence(id, patch) {
+      return toRecurrence(
+        must(await sb.from("recurrences").update(patch).eq("id", id).select(RECURRENCE_COLUMNS).single()),
+      );
+    },
+    async updateFutureInstances(recurrenceId, afterDate, patch) {
+      must(
+        await sb
+          .from("tasks")
+          .update(patch)
+          .eq("recurrence_id", recurrenceId)
+          .gt("scheduled_date", afterDate)
+          .eq("done", false),
+      );
+    },
+    async deleteOpenInstances(recurrenceId, fromDate) {
+      must(
+        await sb
+          .from("tasks")
+          .delete()
+          .eq("recurrence_id", recurrenceId)
+          .gte("scheduled_date", fromDate)
+          .eq("done", false),
+      );
+    },
+    async materialize(from, to) {
+      return Number(must(await sb.rpc("materialize_recurrences", { p_from: from, p_to: to })) ?? 0);
+    },
+
+    async rollover(dryRun) {
+      const data = must(await sb.rpc("rollover_open_tasks", { p_dry_run: dryRun })) as Row;
+      return {
+        moved: Number(data.moved ?? 0),
+        destination: data.destination as RolloverResult["destination"],
+        to_date: (data.to_date as string | null) ?? null,
+        from_dates: (data.from_dates as string[] | null) ?? [],
+      };
+    },
+    async search(query, f) {
+      const rows = must(
+        await sb.rpc("search_tasks", {
+          q: query,
+          p_status: f.status,
+          p_list_ids: f.listIds.length ? f.listIds : null,
+          p_has_subtasks: f.hasSubtasks,
+          p_recurring_only: f.recurringOnly,
+          p_from: f.from,
+          p_to: f.to,
+          p_unscheduled: f.unscheduled,
+        }),
+      ) as Row[];
+      return rows.map(
+        (r): SearchHit => ({
+          id: r.id as string,
+          title: r.title as string,
+          notes_text: (r.notes_text as string) ?? "",
+          list_id: r.list_id as string,
+          scheduled_date: (r.scheduled_date as string | null) ?? null,
+          done: Boolean(r.done),
+          recurrence_id: (r.recurrence_id as string | null) ?? null,
+          subtask_titles: (r.subtask_titles as string[] | null) ?? [],
+        }),
+      );
+    },
+
+    async signOut() {
+      await sb.auth.signOut();
+    },
+  };
+  return store;
+}

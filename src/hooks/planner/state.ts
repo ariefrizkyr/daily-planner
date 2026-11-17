@@ -1,0 +1,161 @@
+import type { ISODate, PlannerList, Recurrence, Task, UserSettings } from "@/lib/types";
+
+export interface DateRange {
+  from: ISODate;
+  to: ISODate;
+}
+
+export interface Toast {
+  id: number;
+  message: string;
+}
+
+export interface PlannerState {
+  status: "loading" | "ready" | "error";
+  loadError: string | null;
+  lists: PlannerList[];
+  tasks: Record<string, Task>;
+  recurrences: Record<string, Recurrence>;
+  settings: UserSettings | null;
+  range: DateRange | null;
+  /** Current planner day in the user's timezone; null until computed on mount. */
+  today: ISODate | null;
+  activeListId: string | null;
+  openTaskId: string | null;
+  toasts: Toast[];
+}
+
+export const initialState: PlannerState = {
+  status: "loading",
+  loadError: null,
+  lists: [],
+  tasks: {},
+  recurrences: {},
+  settings: null,
+  range: null,
+  today: null,
+  activeListId: null,
+  openTaskId: null,
+  toasts: [],
+};
+
+export type Action =
+  | {
+      type: "loaded";
+      lists: PlannerList[];
+      tasks: Task[];
+      recurrences: Recurrence[];
+      settings: UserSettings;
+      range: DateRange;
+    }
+  | { type: "loadFailed"; error: string }
+  | { type: "tasksUpserted"; tasks: Task[] }
+  | { type: "tasksReplaced"; tasks: Task[] }
+  | { type: "taskPatched"; id: string; patch: Partial<Task> }
+  /** Server copy of a task; keeps local subtasks (they sync separately). */
+  | { type: "taskSynced"; task: Task }
+  | { type: "taskReplaced"; tempId: string; task: Task }
+  | { type: "tasksRemoved"; ids: string[] }
+  | { type: "listUpserted"; list: PlannerList }
+  | { type: "listRemoved"; id: string }
+  | { type: "recurrenceUpserted"; recurrence: Recurrence }
+  | { type: "settingsSet"; settings: UserSettings }
+  | { type: "rangeSet"; range: DateRange }
+  | { type: "todaySet"; today: ISODate }
+  | { type: "activeListSet"; id: string }
+  | { type: "taskOpened"; id: string | null }
+  | { type: "toastAdded"; toast: Toast }
+  | { type: "toastDismissed"; id: number };
+
+const byId = <T extends { id: string }>(items: T[]) => Object.fromEntries(items.map((i) => [i.id, i]));
+
+export function reducer(state: PlannerState, action: Action): PlannerState {
+  switch (action.type) {
+    case "loaded": {
+      const fallback = action.lists.find((l) => l.is_default) ?? action.lists[0];
+      return {
+        ...state,
+        status: "ready",
+        lists: action.lists,
+        tasks: byId(action.tasks),
+        recurrences: byId(action.recurrences),
+        settings: action.settings,
+        range: action.range,
+        activeListId: fallback?.id ?? null,
+      };
+    }
+    case "loadFailed":
+      return { ...state, status: "error", loadError: action.error };
+    case "tasksUpserted":
+      return { ...state, tasks: { ...state.tasks, ...byId(action.tasks) } };
+    case "tasksReplaced":
+      return { ...state, tasks: byId(action.tasks) };
+    case "taskPatched": {
+      const current = state.tasks[action.id];
+      if (!current) return state;
+      return { ...state, tasks: { ...state.tasks, [action.id]: { ...current, ...action.patch } } };
+    }
+    case "taskSynced": {
+      const current = state.tasks[action.task.id];
+      if (!current) return state;
+      return {
+        ...state,
+        tasks: { ...state.tasks, [action.task.id]: { ...action.task, subtasks: current.subtasks } },
+      };
+    }
+    case "taskReplaced": {
+      const tasks = { ...state.tasks };
+      delete tasks[action.tempId];
+      tasks[action.task.id] = action.task;
+      return {
+        ...state,
+        tasks,
+        openTaskId: state.openTaskId === action.tempId ? action.task.id : state.openTaskId,
+      };
+    }
+    case "tasksRemoved": {
+      const tasks = { ...state.tasks };
+      action.ids.forEach((id) => delete tasks[id]);
+      const closed = state.openTaskId && action.ids.includes(state.openTaskId);
+      return { ...state, tasks, openTaskId: closed ? null : state.openTaskId };
+    }
+    case "listUpserted": {
+      const exists = state.lists.some((l) => l.id === action.list.id);
+      const lists = exists
+        ? state.lists.map((l) => (l.id === action.list.id ? action.list : l))
+        : [...state.lists, action.list];
+      return { ...state, lists: lists.sort((a, b) => a.position - b.position) };
+    }
+    case "listRemoved": {
+      const fallback = state.lists.find((l) => l.is_default);
+      const lists = state.lists.filter((l) => l.id !== action.id);
+      const tasks = Object.fromEntries(
+        Object.entries(state.tasks).map(([id, t]) =>
+          t.list_id === action.id && fallback ? [id, { ...t, list_id: fallback.id }] : [id, t],
+        ),
+      );
+      return {
+        ...state,
+        lists,
+        tasks,
+        activeListId: state.activeListId === action.id ? (fallback?.id ?? null) : state.activeListId,
+      };
+    }
+    case "recurrenceUpserted":
+      return { ...state, recurrences: { ...state.recurrences, [action.recurrence.id]: action.recurrence } };
+    case "settingsSet":
+      return { ...state, settings: action.settings };
+    case "rangeSet":
+      return { ...state, range: action.range };
+    case "todaySet":
+      return state.today === action.today ? state : { ...state, today: action.today };
+    case "activeListSet":
+      return { ...state, activeListId: action.id };
+    case "taskOpened":
+      return { ...state, openTaskId: action.id };
+    case "toastAdded":
+      return { ...state, toasts: [...state.toasts.slice(-2), action.toast] };
+    case "toastDismissed":
+      return { ...state, toasts: state.toasts.filter((t) => t.id !== action.id) };
+  }
+}

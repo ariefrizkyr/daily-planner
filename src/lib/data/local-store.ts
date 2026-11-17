@@ -1,0 +1,267 @@
+import { browserTimeZone, plannerToday } from "../dates";
+import { occurrencesBetween } from "../recurrence";
+import { completionPatch, detachesOccurrence, planRollover } from "../rules";
+import { matchesSearch, toSearchHit } from "../search";
+import type { Recurrence, Subtask, Task, TaskPatch } from "../types";
+import { createSeed, type LocalData } from "./seed";
+import type { PlannerStore } from "./store";
+
+// Demo-mode store: in-memory, persisted to localStorage, seeded with sample
+// data. Applies the same rules as the SQL triggers and RPCs.
+
+const STORAGE_KEY = "daily-planner:demo:v1";
+
+function load(): LocalData {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw) as LocalData;
+  } catch {
+    // Corrupt or unavailable storage: fall back to a fresh seed.
+  }
+  return createSeed(plannerToday(browserTimeZone(), "00:00"));
+}
+
+const clone = <T>(value: T): T => structuredClone(value);
+const newId = () => crypto.randomUUID();
+
+export function createLocalStore(): PlannerStore {
+  const data = load();
+
+  const save = () => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch {
+      // Quota or privacy mode: keep working in memory.
+    }
+  };
+
+  const findTask = (id: string): Task => {
+    const task = data.tasks.find((t) => t.id === id);
+    if (!task) throw new Error("Task not found");
+    return task;
+  };
+  const findRecurrence = (id: string): Recurrence => {
+    const rec = data.recurrences.find((r) => r.id === id);
+    if (!rec) throw new Error("Repeat rule not found");
+    return rec;
+  };
+  const defaultList = () => {
+    const list = data.lists.find((l) => l.is_default);
+    if (!list) throw new Error("Brain Dump list missing");
+    return list;
+  };
+  const today = () => plannerToday(data.settings.timezone, data.settings.rollover_time);
+
+  const applyTaskPatch = (task: Task, patch: TaskPatch): Task => {
+    if (patch.title !== undefined && !patch.title.trim()) throw new Error("Title cannot be empty");
+    if (detachesOccurrence(task, patch)) {
+      const rec = data.recurrences.find((r) => r.id === task.recurrence_id);
+      if (rec && !rec.exdates.includes(task.scheduled_date as string)) rec.exdates.push(task.scheduled_date as string);
+      task.recurrence_id = null;
+    }
+    Object.assign(task, patch);
+    return task;
+  };
+
+  const findSubtask = (id: string): { task: Task; subtask: Subtask } => {
+    for (const task of data.tasks) {
+      const subtask = task.subtasks.find((s) => s.id === id);
+      if (subtask) return { task, subtask };
+    }
+    throw new Error("Subtask not found");
+  };
+
+  const store: PlannerStore = {
+    async getSettings() {
+      return clone(data.settings);
+    },
+    async updateSettings(patch) {
+      Object.assign(data.settings, patch);
+      save();
+      return clone(data.settings);
+    },
+
+    async listLists() {
+      return clone([...data.lists].sort((a, b) => a.position - b.position));
+    },
+    async createList(input) {
+      const list = { ...input, id: newId(), is_default: false };
+      data.lists.push(list);
+      save();
+      return clone(list);
+    },
+    async updateList(id, patch) {
+      const list = data.lists.find((l) => l.id === id);
+      if (!list) throw new Error("List not found");
+      if (list.is_default && patch.name !== undefined && patch.name !== list.name) {
+        throw new Error("The default list cannot be renamed");
+      }
+      Object.assign(list, patch);
+      save();
+      return clone(list);
+    },
+    async deleteList(id) {
+      const list = data.lists.find((l) => l.id === id);
+      if (!list) return;
+      if (list.is_default) throw new Error("The default list cannot be deleted");
+      const fallback = defaultList().id;
+      data.tasks.forEach((t) => t.list_id === id && (t.list_id = fallback));
+      data.recurrences.forEach((r) => r.list_id === id && (r.list_id = fallback));
+      data.lists = data.lists.filter((l) => l.id !== id);
+      save();
+    },
+
+    async listTasks({ from, to, includeUnscheduled }) {
+      return clone(
+        data.tasks.filter((t) =>
+          t.scheduled_date === null ? includeUnscheduled : t.scheduled_date >= from && t.scheduled_date <= to,
+        ),
+      );
+    },
+    async createTask(input) {
+      if (!input.title.trim()) throw new Error("Title cannot be empty");
+      const task: Task = {
+        id: newId(),
+        list_id: input.list_id,
+        title: input.title.trim(),
+        notes: input.notes ?? null,
+        notes_text: input.notes_text ?? "",
+        scheduled_date: input.scheduled_date,
+        position: input.position,
+        done: false,
+        done_at: null,
+        rolled_over_count: 0,
+        recurrence_id: input.recurrence_id ?? null,
+        created_at: new Date().toISOString(),
+        subtasks: [],
+      };
+      data.tasks.push(task);
+      save();
+      return clone(task);
+    },
+    async updateTask(id, patch) {
+      const task = applyTaskPatch(findTask(id), patch);
+      save();
+      return clone(task);
+    },
+    async moveTask(id, target) {
+      return store.updateTask(id, target);
+    },
+    async setTaskDone(id, done, day) {
+      const task = findTask(id);
+      const todayPositions = data.tasks.filter((t) => t.scheduled_date === day).map((t) => t.position);
+      return store.updateTask(id, completionPatch(task, done, day, todayPositions));
+    },
+    async reorder(updates) {
+      updates.forEach(({ id, position }) => (findTask(id).position = position));
+      save();
+    },
+    async deleteTask(id) {
+      data.tasks = data.tasks.filter((t) => t.id !== id);
+      save();
+    },
+
+    async createSubtask(input) {
+      if (!input.title.trim()) throw new Error("Subtask title cannot be empty");
+      const subtask: Subtask = { ...input, title: input.title.trim(), id: newId(), done: false };
+      findTask(input.task_id).subtasks.push(subtask);
+      save();
+      return clone(subtask);
+    },
+    async updateSubtask(id, patch) {
+      const { subtask } = findSubtask(id);
+      Object.assign(subtask, patch);
+      save();
+      return clone(subtask);
+    },
+    async deleteSubtask(id) {
+      const { task } = findSubtask(id);
+      task.subtasks = task.subtasks.filter((s) => s.id !== id);
+      save();
+    },
+
+    async listRecurrences() {
+      return clone(data.recurrences);
+    },
+    async createRecurrence(input) {
+      const rec: Recurrence = { ...input, id: newId(), exdates: [] };
+      data.recurrences.push(rec);
+      save();
+      return clone(rec);
+    },
+    async updateRecurrence(id, patch) {
+      const rec = Object.assign(findRecurrence(id), patch);
+      save();
+      return clone(rec);
+    },
+    async updateFutureInstances(recurrenceId, afterDate, patch) {
+      data.tasks
+        .filter((t) => t.recurrence_id === recurrenceId && !t.done && (t.scheduled_date ?? "") > afterDate)
+        .forEach((t) => Object.assign(t, patch));
+      save();
+    },
+    async deleteOpenInstances(recurrenceId, fromDate) {
+      data.tasks = data.tasks.filter(
+        (t) => !(t.recurrence_id === recurrenceId && !t.done && (t.scheduled_date ?? "") >= fromDate),
+      );
+      save();
+    },
+    async materialize(from, to) {
+      let created = 0;
+      for (const rec of data.recurrences) {
+        for (const day of occurrencesBetween(rec, from, to)) {
+          if (data.tasks.some((t) => t.recurrence_id === rec.id && t.scheduled_date === day)) continue;
+          const positions = data.tasks.filter((t) => t.scheduled_date === day).map((t) => t.position);
+          data.tasks.push({
+            id: newId(),
+            list_id: rec.list_id,
+            title: rec.title,
+            notes: clone(rec.notes),
+            notes_text: rec.notes_text,
+            scheduled_date: day,
+            position: (positions.length ? Math.min(...positions) : 1024) - 1,
+            done: false,
+            done_at: null,
+            rolled_over_count: 0,
+            recurrence_id: rec.id,
+            created_at: new Date().toISOString(),
+            subtasks: [],
+          });
+          created += 1;
+        }
+      }
+      if (created) save();
+      return created;
+    },
+
+    async rollover(dryRun) {
+      const plan = planRollover(data.tasks, data.settings, today(), defaultList().id);
+      if (!dryRun) {
+        plan.patches.forEach(({ id, patch }) => Object.assign(findTask(id), patch));
+        data.settings.last_rollover_date = plan.today;
+        save();
+      }
+      return plan.result;
+    },
+    async search(query, filters) {
+      const q = query.trim().toLowerCase();
+      return data.tasks
+        .filter((t) => matchesSearch(t, query, filters))
+        .sort((a, b) => {
+          const titleRank = Number(b.title.toLowerCase().includes(q)) - Number(a.title.toLowerCase().includes(q));
+          if (q && titleRank) return titleRank;
+          if (a.scheduled_date === b.scheduled_date) return 0;
+          if (a.scheduled_date === null) return -1;
+          if (b.scheduled_date === null) return 1;
+          return b.scheduled_date.localeCompare(a.scheduled_date);
+        })
+        .slice(0, 50)
+        .map(toSearchHit);
+    },
+
+    async signOut() {
+      window.localStorage.removeItem(STORAGE_KEY);
+    },
+  };
+  return store;
+}
