@@ -21,13 +21,15 @@ import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { CheckButton } from "@/components/ui/check-button";
+import { isTempId } from "@/hooks/planner/actions";
 import { usePlanner } from "@/hooks/planner/provider";
 import type { Subtask, Task } from "@/lib/types";
+import { PromoteMenu } from "./promote-menu";
 
 const restrictToVerticalAxis: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
 function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
-  const { updateSubtask, deleteSubtask } = usePlanner();
+  const { updateSubtask, toggleSubtask, deleteSubtask } = usePlanner();
   const [draft, setDraft] = useState(subtask.title);
   const [synced, setSynced] = useState(subtask.title);
   const [focused, setFocused] = useState(false);
@@ -66,7 +68,7 @@ function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
         size="sm"
         checked={subtask.done}
         label={subtask.done ? `Mark “${subtask.title}” as not done` : `Complete “${subtask.title}”`}
-        onToggle={() => void updateSubtask(taskId, subtask.id, { done: !subtask.done })}
+        onToggle={() => void toggleSubtask(taskId, subtask.id)}
       />
       <label className="sr-only" htmlFor={`subtask-${subtask.id}`}>
         Subtask title
@@ -85,6 +87,7 @@ function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
           subtask.done ? "text-done-ink" : "text-ink"
         }`}
       />
+      {!isTempId(subtask.id) && <PromoteMenu taskId={taskId} subtask={subtask} />}
       <button
         type="button"
         aria-label={`Delete “${subtask.title}”`}

@@ -1,6 +1,6 @@
 import { addDays, nextWorkingDay } from "./dates";
-import { positionAfterLast } from "./position";
-import type { ISODate, RolloverResult, Task, TaskPatch, UserSettings } from "./types";
+import { positionAfterLast, POSITION_STEP } from "./position";
+import type { ISODate, RolloverResult, Subtask, Task, TaskPatch, UserSettings } from "./types";
 
 // Planner rules shared by the optimistic UI state and the local (demo) store.
 // The Supabase store gets the same behaviour from SQL triggers/RPCs.
@@ -93,6 +93,24 @@ export function isMissedOccurrence(task: Task, today: ISODate): boolean {
   return task.recurrence_id !== null && !task.done && task.scheduled_date !== null && task.scheduled_date < today;
 }
 
+/** Repeating instances can't become subtasks (their series would lose an occurrence). */
+export const NEST_RECURRING_MESSAGE = "Repeating tasks can't become subtasks";
+
+/**
+ * Subtasks created by nesting `child` under `parent`: the child itself (title
+ * and done state), then the child's own subtasks flattened in order, all
+ * appended after the parent's existing ones. Mirrors the SQL `nest_task`.
+ */
+export function planNest(parent: Task, child: Task, newId: () => string): Subtask[] {
+  let position = positionAfterLast(parent.subtasks.map((s) => s.position));
+  const own = [...child.subtasks].sort((a, b) => a.position - b.position);
+  return [{ title: child.title, done: child.done }, ...own].map(({ title, done }) => {
+    const subtask: Subtask = { id: newId(), task_id: parent.id, title, done, position };
+    position += POSITION_STEP;
+    return subtask;
+  });
+}
+
 /** Sorted, unique ISO weekdays; mirrors the `work_days` trigger and check constraint. */
 export function normalizeWorkDays(days: number[]): number[] {
   const unique = [...new Set(days)].sort((a, b) => a - b);
@@ -160,6 +178,18 @@ export function planRollover(
       destination: settings.rollover_destination,
       to_date: target,
       from_dates: fromDates,
+      moved_tasks: candidates.map((t) => ({
+        id: t.id,
+        scheduled_date: t.scheduled_date,
+        list_id: t.list_id,
+        position: t.position,
+        rolled_over_count: t.rolled_over_count,
+      })),
+      previous_settings: !runs
+        ? {}
+        : manual
+          ? { last_closed_date: settings.last_closed_date }
+          : { last_rollover_date: settings.last_rollover_date },
     },
     patches: candidates.map((t) => ({
       id: t.id,

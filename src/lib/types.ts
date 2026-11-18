@@ -96,12 +96,54 @@ export interface UserSettings {
   last_closed_date: ISODate | null;
 }
 
+/** Rollover bookkeeping columns of `UserSettings`. */
+export type RolloverBookkeeping = Pick<UserSettings, "last_closed_date" | "last_rollover_date">;
+
+/** Where a task sat before a rollover moved it (what undo puts back). */
+export interface PreviousPlacement {
+  id: string;
+  scheduled_date: ISODate | null;
+  list_id: string | null;
+  position: number;
+  rolled_over_count: number;
+}
+
 export interface RolloverResult {
   moved: number;
   destination: RolloverDestination;
   /** New date of the moved tasks, or null when they went to Brain Dump. */
   to_date: ISODate | null;
   from_dates: ISODate[];
+  /** The moved tasks as they were before the rollover. */
+  moved_tasks: PreviousPlacement[];
+  /** The bookkeeping column the rollover changed, with its previous value (empty if nothing ran). */
+  previous_settings: Partial<RolloverBookkeeping>;
+}
+
+/** Everything `restoreRollover` needs to undo a rollover. */
+export interface RolloverSnapshot {
+  tasks: PreviousPlacement[];
+  settings: Partial<RolloverBookkeeping>;
+}
+
+/**
+ * A task to re-insert under its original id (undo of delete / nest), with its
+ * subtasks. `parent` additionally reverts a nest: the subtasks it created are
+ * removed and, when present, the parent's notes are put back.
+ */
+export interface RestoreSnapshot {
+  task: Task;
+  parent?: {
+    id: string;
+    remove_subtask_ids: string[];
+    notes?: NotesDoc | null;
+    notes_text?: string;
+  };
+}
+
+/** The subtasks a nest created under the target: the nested task first, then its flattened subtasks. */
+export interface NestResult {
+  subtasks: Subtask[];
 }
 
 export type StatusFilter = "all" | "open" | "done";

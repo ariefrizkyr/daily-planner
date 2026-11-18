@@ -159,6 +159,16 @@ export function createSupabaseStore(): PlannerStore {
     async deleteTask(id) {
       must(await sb.from("tasks").delete().eq("id", id));
     },
+    async nestTask(taskId, parentId, notes, notesText) {
+      const data = must(
+        await sb.rpc("nest_task", { p_task: taskId, p_parent: parentId, p_notes: notes, p_notes_text: notesText }),
+      ) as Row;
+      return { subtasks: ((data.subtasks as Row[] | null) ?? []).map(toSubtask) };
+    },
+    async restoreTask(snapshot) {
+      const id = must(await sb.rpc("restore_task", { p_snapshot: snapshot })) as string;
+      return toTask(must(await sb.from("tasks").select(TASK_SELECT).eq("id", id).single()));
+    },
 
     async createSubtask(input) {
       return toSubtask(must(await sb.from("subtasks").insert(input).select(SUBTASK_COLUMNS).single()));
@@ -170,6 +180,23 @@ export function createSupabaseStore(): PlannerStore {
     },
     async deleteSubtask(id) {
       must(await sb.from("subtasks").delete().eq("id", id));
+    },
+    async promoteSubtask(subtaskId, target, position) {
+      const id = must(
+        await sb.rpc("promote_subtask", {
+          p_subtask: subtaskId,
+          p_scheduled_date: target.scheduled_date,
+          p_list_id: target.list_id,
+          p_position: position,
+        }),
+      ) as string;
+      return toTask(must(await sb.from("tasks").select(TASK_SELECT).eq("id", id).single()));
+    },
+    async moveSubtask(subtaskId, parentId, position) {
+      must(await sb.rpc("move_subtask", { p_subtask: subtaskId, p_parent: parentId, p_position: position }));
+    },
+    async restoreSubtask(subtask, removeTaskId) {
+      must(await sb.rpc("restore_subtask", { p_subtask: subtask, p_remove_task: removeTaskId }));
     },
 
     async listRecurrences() {
@@ -214,7 +241,19 @@ export function createSupabaseStore(): PlannerStore {
         destination: data.destination as RolloverResult["destination"],
         to_date: (data.to_date as string | null) ?? null,
         from_dates: (data.from_dates as string[] | null) ?? [],
+        // Absent until migration 0004 is applied: the rollover then just can't be undone.
+        moved_tasks: ((data.moved_tasks as Row[] | null) ?? []).map((r) => ({
+          id: r.id as string,
+          scheduled_date: (r.scheduled_date as string | null) ?? null,
+          list_id: (r.list_id as string | null) ?? null,
+          position: Number(r.position),
+          rolled_over_count: Number(r.rolled_over_count ?? 0),
+        })),
+        previous_settings: (data.previous_settings as RolloverResult["previous_settings"] | null) ?? {},
       };
+    },
+    async restoreRollover(snapshot) {
+      must(await sb.rpc("restore_rollover", { p_snapshot: snapshot }));
     },
     async search(query, f) {
       const rows = must(

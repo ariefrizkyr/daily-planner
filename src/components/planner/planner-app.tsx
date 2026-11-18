@@ -3,6 +3,7 @@
 import { TaskDetails } from "@/components/task/task-details";
 import { Toaster } from "@/components/ui/toaster";
 import { PlannerProvider, usePlannerState } from "@/hooks/planner/provider";
+import { useUndoShortcut } from "@/hooks/planner/use-undo-shortcut";
 import { useIsMobile } from "@/hooks/use-media-query";
 import type { PlannerUser } from "@/lib/types";
 import { DaysBoard } from "./days-board";
@@ -27,7 +28,8 @@ export function PlannerApp({ user }: { user: PlannerUser }) {
 
 function PlannerShell({ user }: { user: PlannerUser }) {
   const isMobile = useIsMobile();
-  const { mobileTab, sidebarOpen, focusMode } = useView();
+  const { mobileTab, sidebarOpen, focusMode, isDragging } = useView();
+  useUndoShortcut(!isDragging);
   const showLists = isMobile ? mobileTab === "lists" : sidebarOpen;
   const showDays = !isMobile || mobileTab === "days";
 

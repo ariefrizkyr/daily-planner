@@ -8,7 +8,12 @@ export interface DateRange {
 export interface Toast {
   id: number;
   message: string;
+  /** Undo stack entry this toast's "Undo" button reverts. */
+  undoId?: number;
 }
+
+/** At most two toasts; a new undoable toast replaces the previous one (its change stays on the Ctrl+Z stack). */
+const MAX_TOASTS = 2;
 
 export interface PlannerState {
   status: "loading" | "ready" | "error";
@@ -153,8 +158,10 @@ export function reducer(state: PlannerState, action: Action): PlannerState {
       return { ...state, activeListId: action.id };
     case "taskOpened":
       return { ...state, openTaskId: action.id };
-    case "toastAdded":
-      return { ...state, toasts: [...state.toasts.slice(-2), action.toast] };
+    case "toastAdded": {
+      const kept = action.toast.undoId === undefined ? state.toasts : state.toasts.filter((t) => t.undoId === undefined);
+      return { ...state, toasts: [...kept.slice(-(MAX_TOASTS - 1)), action.toast] };
+    }
     case "toastDismissed":
       return { ...state, toasts: state.toasts.filter((t) => t.id !== action.id) };
   }

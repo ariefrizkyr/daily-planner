@@ -1,8 +1,12 @@
 import type {
   ISODate,
+  NestResult,
+  NotesDoc,
   PlannerList,
   Recurrence,
+  RestoreSnapshot,
   RolloverResult,
+  RolloverSnapshot,
   SearchFilters,
   SearchHit,
   Subtask,
@@ -62,10 +66,33 @@ export interface PlannerStore {
   /** Batch position update, used to rebalance a container. */
   reorder(updates: { id: string; position: number }[]): Promise<void>;
   deleteTask(id: string): Promise<void>;
+  /**
+   * Atomically turns a task into a subtask of `parentId`: creates the subtask
+   * (title, done) and flattens the task's own subtasks after the parent's, sets
+   * the parent's notes when `notes` is given (the client merges them), and
+   * deletes the task. Rejects repeating tasks and nesting into itself.
+   */
+  nestTask(taskId: string, parentId: string, notes: NotesDoc | null, notesText: string | null): Promise<NestResult>;
+  /** Re-inserts a deleted or nested task under its original id with its subtasks (undo). */
+  restoreTask(snapshot: RestoreSnapshot): Promise<Task>;
 
   createSubtask(input: Pick<Subtask, "task_id" | "title" | "position">): Promise<Subtask>;
   updateSubtask(id: string, patch: SubtaskPatch): Promise<Subtask>;
   deleteSubtask(id: string): Promise<void>;
+  /**
+   * Turns a subtask into a standalone task (same title and done state) on a
+   * day or in a list, and deletes the subtask. `target` follows the placement
+   * rule: a date means no list.
+   */
+  promoteSubtask(
+    subtaskId: string,
+    target: Pick<Task, "scheduled_date" | "list_id">,
+    position: number,
+  ): Promise<Task>;
+  /** Moves a subtask to another task (or reorders it within its own). */
+  moveSubtask(subtaskId: string, parentId: string, position: number): Promise<void>;
+  /** Re-inserts a subtask under its original id, optionally deleting the task it was promoted to (undo). */
+  restoreSubtask(subtask: Subtask, removeTaskId: string | null): Promise<void>;
 
   listRecurrences(): Promise<Recurrence[]>;
   createRecurrence(input: NewRecurrence): Promise<Recurrence>;
@@ -83,6 +110,8 @@ export interface PlannerStore {
    * `dryRun` computes the result without changing anything.
    */
   rollover(options: { manual: boolean; dryRun: boolean }): Promise<RolloverResult>;
+  /** Puts the moved tasks and the rollover bookkeeping back (undo of a rollover). */
+  restoreRollover(snapshot: RolloverSnapshot): Promise<void>;
   search(query: string, filters: SearchFilters): Promise<SearchHit[]>;
 
   signOut(): Promise<void>;

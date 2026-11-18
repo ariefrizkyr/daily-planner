@@ -1,16 +1,24 @@
 import { browserTimeZone, plannerToday } from "../dates";
 import { occurrencesBetween } from "../recurrence";
-import { completionPatch, detachesOccurrence, hasValidPlacement, normalizeWorkDays, planRollover } from "../rules";
+import {
+  completionPatch,
+  detachesOccurrence,
+  hasValidPlacement,
+  NEST_RECURRING_MESSAGE,
+  normalizeWorkDays,
+  planNest,
+  planRollover,
+} from "../rules";
 import { matchesSearch, toSearchHit } from "../search";
-import type { Recurrence, Subtask, Task, TaskPatch } from "../types";
+import type { ISODate, Recurrence, Subtask, Task, TaskPatch } from "../types";
 import { createSeed, type LocalData } from "./seed";
 import type { PlannerStore } from "./store";
 
 // Demo-mode store: in-memory, persisted to localStorage, seeded with sample
 // data. Applies the same rules as the SQL triggers, constraints and RPCs.
 
-// v3: work days, auto rollover toggle (older demo data is reseeded).
-const STORAGE_KEY = "daily-planner:demo:v3";
+// v4: nesting, promoting and undo (older demo data is reseeded).
+const STORAGE_KEY = "daily-planner:demo:v4";
 
 function assertPlacement(task: Pick<Task, "scheduled_date" | "list_id">) {
   if (!hasValidPlacement(task)) throw new Error("A task is either scheduled or in a list");
@@ -56,6 +64,9 @@ export function createLocalStore(): PlannerStore {
     return list;
   };
   const today = () => plannerToday(data.settings.timezone, data.settings.rollover_time);
+  /** Mirrors `tasks_normalize_placement`: a date means no list; otherwise a known list, else Brain Dump. */
+  const listFor = (date: ISODate | null, listId: string | null): string | null =>
+    date ? null : listId && data.lists.some((l) => l.id === listId) ? listId : defaultList().id;
 
   const applyTaskPatch = (task: Task, patch: TaskPatch): Task => {
     if (patch.title !== undefined && !patch.title.trim()) throw new Error("Title cannot be empty");
@@ -120,9 +131,9 @@ export function createLocalStore(): PlannerStore {
 
     async listTasks({ from, to, includeUnscheduled }) {
       return clone(
-        data.tasks.filter((t) =>
-          t.scheduled_date === null ? includeUnscheduled : t.scheduled_date >= from && t.scheduled_date <= to,
-        ),
+        data.tasks
+          .filter((t) => (t.scheduled_date === null ? includeUnscheduled : t.scheduled_date >= from && t.scheduled_date <= to))
+          .map((t) => ({ ...t, subtasks: [...t.subtasks].sort((a, b) => a.position - b.position) })),
       );
     },
     async createTask(input) {
@@ -168,6 +179,45 @@ export function createLocalStore(): PlannerStore {
       data.tasks = data.tasks.filter((t) => t.id !== id);
       save();
     },
+    async nestTask(taskId, parentId, notes, notesText) {
+      if (taskId === parentId) throw new Error("A task can't become its own subtask");
+      const child = findTask(taskId);
+      const parent = findTask(parentId);
+      if (child.recurrence_id) throw new Error(NEST_RECURRING_MESSAGE);
+      const created = planNest(parent, child, newId);
+      parent.subtasks.push(...created);
+      if (notes !== null) {
+        parent.notes = clone(notes);
+        parent.notes_text = notesText ?? "";
+      }
+      data.tasks = data.tasks.filter((t) => t.id !== taskId);
+      save();
+      return { subtasks: clone(created) };
+    },
+    async restoreTask({ task, parent }) {
+      if (data.tasks.some((t) => t.id === task.id)) throw new Error("Task already exists");
+      const duplicate = data.tasks.some(
+        (t) => task.recurrence_id && t.recurrence_id === task.recurrence_id && t.scheduled_date === task.scheduled_date,
+      );
+      if (duplicate) throw new Error("That occurrence already exists");
+      const restored = clone(task);
+      restored.list_id = listFor(restored.scheduled_date, restored.list_id);
+      if (restored.recurrence_id && !data.recurrences.some((r) => r.id === restored.recurrence_id)) {
+        restored.recurrence_id = null;
+      }
+      restored.subtasks = restored.subtasks.map((s) => ({ ...s, task_id: restored.id }));
+      data.tasks.push(restored);
+      const target = parent && data.tasks.find((t) => t.id === parent.id);
+      if (parent && target) {
+        target.subtasks = target.subtasks.filter((s) => !parent.remove_subtask_ids.includes(s.id));
+        if (parent.notes !== undefined) {
+          target.notes = clone(parent.notes);
+          target.notes_text = parent.notes_text ?? "";
+        }
+      }
+      save();
+      return clone(restored);
+    },
 
     async createSubtask(input) {
       if (!input.title.trim()) throw new Error("Subtask title cannot be empty");
@@ -185,6 +235,50 @@ export function createLocalStore(): PlannerStore {
     async deleteSubtask(id) {
       const { task } = findSubtask(id);
       task.subtasks = task.subtasks.filter((s) => s.id !== id);
+      save();
+    },
+    async promoteSubtask(subtaskId, target, position) {
+      const { task: parent, subtask } = findSubtask(subtaskId);
+      if (!target.scheduled_date && target.list_id && !data.lists.some((l) => l.id === target.list_id)) {
+        throw new Error("List not found");
+      }
+      const task: Task = {
+        id: newId(),
+        list_id: listFor(target.scheduled_date, target.list_id),
+        title: subtask.title,
+        notes: null,
+        notes_text: "",
+        scheduled_date: target.scheduled_date,
+        position,
+        done: subtask.done,
+        done_at: subtask.done ? new Date().toISOString() : null,
+        rolled_over_count: 0,
+        recurrence_id: null,
+        created_at: new Date().toISOString(),
+        subtasks: [],
+      };
+      assertPlacement(task);
+      parent.subtasks = parent.subtasks.filter((s) => s.id !== subtaskId);
+      data.tasks.push(task);
+      save();
+      return clone(task);
+    },
+    async moveSubtask(subtaskId, parentId, position) {
+      const { task: from, subtask } = findSubtask(subtaskId);
+      const to = findTask(parentId);
+      if (to !== from) {
+        from.subtasks = from.subtasks.filter((s) => s.id !== subtaskId);
+        subtask.task_id = parentId;
+        to.subtasks.push(subtask);
+      }
+      subtask.position = position;
+      save();
+    },
+    async restoreSubtask(subtask, removeTaskId) {
+      const parent = findTask(subtask.task_id);
+      if (parent.subtasks.some((s) => s.id === subtask.id)) throw new Error("Subtask already exists");
+      parent.subtasks.push(clone(subtask));
+      if (removeTaskId) data.tasks = data.tasks.filter((t) => t.id !== removeTaskId);
       save();
     },
 
@@ -250,6 +344,18 @@ export function createLocalStore(): PlannerStore {
         save();
       }
       return plan.result;
+    },
+    async restoreRollover({ tasks, settings }) {
+      for (const previous of tasks) {
+        const task = data.tasks.find((t) => t.id === previous.id);
+        if (!task) continue;
+        task.scheduled_date = previous.scheduled_date;
+        task.list_id = listFor(previous.scheduled_date, previous.list_id);
+        task.position = previous.position;
+        task.rolled_over_count = previous.rolled_over_count;
+      }
+      Object.assign(data.settings, settings);
+      save();
     },
     async search(query, filters) {
       const q = query.trim().toLowerCase();

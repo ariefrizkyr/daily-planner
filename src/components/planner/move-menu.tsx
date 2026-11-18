@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, ChevronLeft, MoreHorizontal, Sun, Sunrise, Trash2 } from "lucide-react";
+import { CalendarDays, ChevronLeft, CornerDownRight, MoreHorizontal, Sun, Sunrise, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DeleteSection } from "@/components/task/delete-section";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -12,6 +12,7 @@ import { addDays } from "@/lib/dates";
 import type { ContainerTarget } from "@/lib/rules";
 import type { Task } from "@/lib/types";
 import { ListLabel } from "./list-label";
+import { NestPicker } from "./nest-picker";
 
 const itemBase =
   "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[15px] transition-colors duration-150 pointer-coarse:min-h-11";
@@ -19,14 +20,14 @@ const item = `${itemBase} text-ink hover:bg-card-hover`;
 const mutedItem = `${itemBase} text-ink-muted hover:bg-card-hover`;
 const ARM_MS = 3000;
 
-/** "⋯" menu: the non-drag way to schedule or file a task, plus a quick two-step delete. */
+/** "⋯" menu: the non-drag way to schedule, file or nest a task, plus a quick two-step delete. */
 export function MoveMenu({ task }: { task: Task }) {
-  const { moveTo, openTask, deleteTask } = usePlanner();
+  const { moveTo, openTask, deleteTask, nestTask } = usePlanner();
   const { lists, today } = usePlannerState();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const scopeRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<"menu" | "date" | "deleteScope">("menu");
+  const [view, setView] = useState<"menu" | "date" | "nest" | "deleteScope">("menu");
   const [armed, setArmed] = useState(false);
   const recurring = Boolean(task.recurrence_id);
 
@@ -80,6 +81,15 @@ export function MoveMenu({ task }: { task: Task }) {
             </button>
             <DatePicker value={task.scheduled_date} today={today} onChange={(date) => go({ kind: "day", date })} />
           </div>
+        ) : view === "nest" ? (
+          <NestPicker
+            task={task}
+            onBack={() => setView("menu")}
+            onPick={(parent) => {
+              close();
+              void nestTask(task.id, parent.id);
+            }}
+          />
         ) : view === "deleteScope" ? (
           <div ref={scopeRef}>
             <DeleteSection
@@ -116,6 +126,11 @@ export function MoveMenu({ task }: { task: Task }) {
               </button>
             ))}
             <div className="my-1 h-px bg-line" />
+            {!recurring && (
+              <button type="button" className={mutedItem} onClick={() => setView("nest")}>
+                <CornerDownRight size={16} aria-hidden /> Make subtask of…
+              </button>
+            )}
             <button
               type="button"
               className={mutedItem}
