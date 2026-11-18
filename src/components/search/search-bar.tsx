@@ -72,7 +72,7 @@ export function SearchBar({ query, filters, onQueryChange, compact = false }: Se
     if (hit.scheduled_date) {
       setMobileTab("days");
       scrollToDate(hit.scheduled_date);
-    } else {
+    } else if (hit.list_id) {
       setActiveList(hit.list_id);
       setMobileTab("lists");
     }
@@ -161,7 +161,7 @@ export function SearchBar({ query, filters, onQueryChange, compact = false }: Se
             <ul className="flex flex-col">
               {hits.map((hit) => {
                 const snippet = snippetFor(hit, query);
-                const list = lists.find((l) => l.id === hit.list_id);
+                const list = hit.list_id ? lists.find((l) => l.id === hit.list_id) : undefined;
                 return (
                   <li key={hit.id}>
                     <button
@@ -183,9 +183,13 @@ export function SearchBar({ query, filters, onQueryChange, compact = false }: Se
                         </span>
                       )}
                       <span className="flex items-center gap-2 text-xs text-ink-faint">
-                        {list && <ListLabel list={list} />}
-                        <span aria-hidden>·</span>
-                        <span>{hit.scheduled_date && today ? relativeDayLabel(hit.scheduled_date, today) : "Unscheduled"}</span>
+                        {hit.scheduled_date ? (
+                          <span>{today ? relativeDayLabel(hit.scheduled_date, today) : hit.scheduled_date}</span>
+                        ) : list ? (
+                          <ListLabel list={list} />
+                        ) : (
+                          <span>Unscheduled</span>
+                        )}
                       </span>
                     </button>
                   </li>

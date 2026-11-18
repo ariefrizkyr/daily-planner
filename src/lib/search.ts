@@ -31,7 +31,7 @@ export function matchesSearch(task: Task, query: string, f: SearchFilters): bool
   }
   if (f.status === "open" && task.done) return false;
   if (f.status === "done" && !task.done) return false;
-  if (f.listIds.length && !f.listIds.includes(task.list_id)) return false;
+  if (f.listIds.length && (task.list_id === null || !f.listIds.includes(task.list_id))) return false;
   if (f.hasSubtasks && task.subtasks.length === 0) return false;
   if (f.recurringOnly && !task.recurrence_id) return false;
   if (f.unscheduled) return task.scheduled_date === null;

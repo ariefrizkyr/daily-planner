@@ -1,15 +1,20 @@
 import { browserTimeZone, plannerToday } from "../dates";
 import { occurrencesBetween } from "../recurrence";
-import { completionPatch, detachesOccurrence, planRollover } from "../rules";
+import { completionPatch, detachesOccurrence, hasValidPlacement, planRollover } from "../rules";
 import { matchesSearch, toSearchHit } from "../search";
 import type { Recurrence, Subtask, Task, TaskPatch } from "../types";
 import { createSeed, type LocalData } from "./seed";
 import type { PlannerStore } from "./store";
 
 // Demo-mode store: in-memory, persisted to localStorage, seeded with sample
-// data. Applies the same rules as the SQL triggers and RPCs.
+// data. Applies the same rules as the SQL triggers, constraints and RPCs.
 
-const STORAGE_KEY = "daily-planner:demo:v1";
+// v2: scheduled tasks have no list (older demo data is reseeded).
+const STORAGE_KEY = "daily-planner:demo:v2";
+
+function assertPlacement(task: Pick<Task, "scheduled_date" | "list_id">) {
+  if (!hasValidPlacement(task)) throw new Error("A task is either scheduled or in a list");
+}
 
 function load(): LocalData {
   try {
@@ -54,6 +59,7 @@ export function createLocalStore(): PlannerStore {
 
   const applyTaskPatch = (task: Task, patch: TaskPatch): Task => {
     if (patch.title !== undefined && !patch.title.trim()) throw new Error("Title cannot be empty");
+    assertPlacement({ ...task, ...patch });
     if (detachesOccurrence(task, patch)) {
       const rec = data.recurrences.find((r) => r.id === task.recurrence_id);
       if (rec && !rec.exdates.includes(task.scheduled_date as string)) rec.exdates.push(task.scheduled_date as string);
@@ -105,7 +111,7 @@ export function createLocalStore(): PlannerStore {
       if (!list) return;
       if (list.is_default) throw new Error("The default list cannot be deleted");
       const fallback = defaultList().id;
-      data.tasks.forEach((t) => t.list_id === id && (t.list_id = fallback));
+      data.tasks = data.tasks.filter((t) => t.list_id !== id);
       data.recurrences.forEach((r) => r.list_id === id && (r.list_id = fallback));
       data.lists = data.lists.filter((l) => l.id !== id);
       save();
@@ -120,6 +126,7 @@ export function createLocalStore(): PlannerStore {
     },
     async createTask(input) {
       if (!input.title.trim()) throw new Error("Title cannot be empty");
+      assertPlacement(input);
       const task: Task = {
         id: newId(),
         list_id: input.list_id,
@@ -214,7 +221,7 @@ export function createLocalStore(): PlannerStore {
           const positions = data.tasks.filter((t) => t.scheduled_date === day).map((t) => t.position);
           data.tasks.push({
             id: newId(),
-            list_id: rec.list_id,
+            list_id: null,
             title: rec.title,
             notes: clone(rec.notes),
             notes_text: rec.notes_text,
@@ -237,7 +244,7 @@ export function createLocalStore(): PlannerStore {
     async rollover(dryRun) {
       const plan = planRollover(data.tasks, data.settings, today(), defaultList().id);
       if (!dryRun) {
-        plan.patches.forEach(({ id, patch }) => Object.assign(findTask(id), patch));
+        plan.patches.forEach(({ id, patch }) => applyTaskPatch(findTask(id), patch));
         data.settings.last_rollover_date = plan.today;
         save();
       }

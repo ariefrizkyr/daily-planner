@@ -20,8 +20,9 @@ export interface TaskQuery {
   includeUnscheduled: boolean;
 }
 
+/** `list_id` is null exactly when `scheduled_date` is set. */
 export interface NewTask {
-  list_id: string;
+  list_id: string | null;
   title: string;
   scheduled_date: ISODate | null;
   position: number;
@@ -34,7 +35,8 @@ export type NewList = Pick<PlannerList, "name" | "emoji" | "color" | "position">
 export type ListPatch = Partial<Pick<PlannerList, "name" | "emoji" | "color" | "position">>;
 export type NewRecurrence = Omit<Recurrence, "id" | "exdates">;
 export type RecurrencePatch = Partial<Omit<Recurrence, "id">>;
-export type TemplatePatch = Partial<Pick<Task, "title" | "notes" | "notes_text" | "list_id">>;
+/** Content copied between a series and its instances (instances have no list). */
+export type TemplatePatch = Partial<Pick<Task, "title" | "notes" | "notes_text">>;
 
 /**
  * Everything the planner reads or writes goes through this interface.
@@ -47,7 +49,7 @@ export interface PlannerStore {
   listLists(): Promise<PlannerList[]>;
   createList(input: NewList): Promise<PlannerList>;
   updateList(id: string, patch: ListPatch): Promise<PlannerList>;
-  /** Tasks of the deleted list move to the default list. */
+  /** Deletes the list's (unscheduled) tasks; its repeat rules move to the default list. */
   deleteList(id: string): Promise<void>;
 
   listTasks(query: TaskQuery): Promise<Task[]>;
@@ -55,7 +57,7 @@ export interface PlannerStore {
   updateTask(id: string, patch: TaskPatch): Promise<Task>;
   /** Changes day/list/position. Moving a recurring instance off its date detaches it. */
   moveTask(id: string, target: Pick<Task, "scheduled_date" | "list_id" | "position">): Promise<Task>;
-  /** Completing an unscheduled task also schedules it for `today`. */
+  /** Completing an unscheduled task also schedules it for `today` (and takes it out of its list). */
   setTaskDone(id: string, done: boolean, today: ISODate): Promise<Task>;
   /** Batch position update, used to rebalance a container. */
   reorder(updates: { id: string; position: number }[]): Promise<void>;

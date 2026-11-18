@@ -1,34 +1,58 @@
 "use client";
 
-import { CalendarDays, ChevronLeft, MoreHorizontal, Sun, Sunrise } from "lucide-react";
-import { useRef, useState } from "react";
+import { CalendarDays, ChevronLeft, MoreHorizontal, Sun, Sunrise, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { DeleteSection } from "@/components/task/delete-section";
 import { DatePicker } from "@/components/ui/date-picker";
 import { IconButton } from "@/components/ui/icon-button";
 import { Popover } from "@/components/ui/popover";
+import type { DeleteScope } from "@/hooks/planner/actions";
 import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
 import { addDays } from "@/lib/dates";
 import type { ContainerTarget } from "@/lib/rules";
 import type { Task } from "@/lib/types";
 import { ListLabel } from "./list-label";
 
-const item =
-  "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[15px] text-ink transition-colors duration-150 hover:bg-card-hover pointer-coarse:min-h-11";
+const itemBase =
+  "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[15px] transition-colors duration-150 pointer-coarse:min-h-11";
+const item = `${itemBase} text-ink hover:bg-card-hover`;
+const mutedItem = `${itemBase} text-ink-muted hover:bg-card-hover`;
+const ARM_MS = 3000;
 
-/** "⋯ Move to…" menu: the non-drag way to schedule or file a task. */
+/** "⋯" menu: the non-drag way to schedule or file a task, plus a quick two-step delete. */
 export function MoveMenu({ task }: { task: Task }) {
-  const { moveTo, openTask } = usePlanner();
+  const { moveTo, openTask, deleteTask } = usePlanner();
   const { lists, today } = usePlannerState();
   const anchorRef = useRef<HTMLButtonElement>(null);
+  const scopeRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [picking, setPicking] = useState(false);
+  const [view, setView] = useState<"menu" | "date" | "deleteScope">("menu");
+  const [armed, setArmed] = useState(false);
+  const recurring = Boolean(task.recurrence_id);
+
+  // An armed delete quietly reverts if the second tap doesn't come.
+  useEffect(() => {
+    if (!armed) return;
+    const timer = window.setTimeout(() => setArmed(false), ARM_MS);
+    return () => window.clearTimeout(timer);
+  }, [armed]);
+
+  useEffect(() => {
+    if (view === "deleteScope") scopeRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+  }, [view]);
 
   const close = () => {
     setOpen(false);
-    setPicking(false);
+    setView("menu");
+    setArmed(false);
   };
   const go = (target: ContainerTarget) => {
     close();
     void moveTo(task.id, target);
+  };
+  const remove = (scope: DeleteScope) => {
+    close();
+    void deleteTask(task.id, scope);
   };
 
   return (
@@ -36,24 +60,38 @@ export function MoveMenu({ task }: { task: Task }) {
       <IconButton
         ref={anchorRef}
         size="sm"
-        label={`Move “${task.title}” to…`}
+        label={`Actions for “${task.title}”`}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={(e) => {
           e.stopPropagation();
-          setOpen((v) => !v);
+          if (open) close();
+          else setOpen(true);
         }}
         className="opacity-70 group-hover:opacity-100 focus-visible:opacity-100 md:opacity-0"
       >
         <MoreHorizontal size={16} aria-hidden />
       </IconButton>
-      <Popover anchorRef={anchorRef} open={open} onClose={close} label="Move task" align="end" className="w-64">
-        {picking && today ? (
+      <Popover anchorRef={anchorRef} open={open} onClose={close} label="Task actions" align="end" className="w-64">
+        {view === "date" && today ? (
           <div>
-            <button type="button" className={`${item} text-ink-muted`} onClick={() => setPicking(false)}>
+            <button type="button" className={mutedItem} onClick={() => setView("menu")}>
               <ChevronLeft size={16} aria-hidden /> Back
             </button>
             <DatePicker value={task.scheduled_date} today={today} onChange={(date) => go({ kind: "day", date })} />
+          </div>
+        ) : view === "deleteScope" ? (
+          <div ref={scopeRef}>
+            <DeleteSection
+              recurring
+              confirming
+              setConfirming={(value) => {
+                if (value) return;
+                close();
+                anchorRef.current?.focus();
+              }}
+              onDelete={remove}
+            />
           </div>
         ) : (
           <div className="flex flex-col">
@@ -68,7 +106,7 @@ export function MoveMenu({ task }: { task: Task }) {
                 </button>
               </>
             )}
-            <button type="button" className={item} onClick={() => setPicking(true)}>
+            <button type="button" className={item} onClick={() => setView("date")}>
               <CalendarDays size={16} className="text-ink-muted" aria-hidden /> Pick a date…
             </button>
             <div className="my-1 h-px bg-line" />
@@ -80,13 +118,26 @@ export function MoveMenu({ task }: { task: Task }) {
             <div className="my-1 h-px bg-line" />
             <button
               type="button"
-              className={`${item} text-ink-muted`}
+              className={mutedItem}
               onClick={() => {
                 close();
                 openTask(task.id);
               }}
             >
               Open details
+            </button>
+            <button
+              type="button"
+              aria-live="polite"
+              className={`${itemBase} text-danger-ink hover:bg-danger-soft ${armed ? "bg-danger-soft font-medium" : ""}`}
+              onClick={() => {
+                if (!armed) return setArmed(true);
+                setArmed(false);
+                if (recurring) setView("deleteScope");
+                else remove("this");
+              }}
+            >
+              <Trash2 size={16} aria-hidden /> {armed ? "Tap again to delete" : "Delete"}
             </button>
           </div>
         )}

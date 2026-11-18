@@ -50,7 +50,7 @@ function toTask(row: Row): Task {
   const subtasks = ((row.subtasks as Row[] | undefined) ?? []).map(toSubtask);
   return {
     id: row.id as string,
-    list_id: row.list_id as string,
+    list_id: (row.list_id as string | null) ?? null,
     title: row.title as string,
     notes: (row.notes as Task["notes"]) ?? null,
     notes_text: (row.notes_text as string) ?? "",
@@ -231,7 +231,7 @@ export function createSupabaseStore(): PlannerStore {
           id: r.id as string,
           title: r.title as string,
           notes_text: (r.notes_text as string) ?? "",
-          list_id: r.list_id as string,
+          list_id: (r.list_id as string | null) ?? null,
           scheduled_date: (r.scheduled_date as string | null) ?? null,
           done: Boolean(r.done),
           recurrence_id: (r.recurrence_id as string | null) ?? null,

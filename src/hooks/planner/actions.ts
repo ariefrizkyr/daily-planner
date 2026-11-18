@@ -195,10 +195,9 @@ export function createActions({ store, dispatch, get }: Deps) {
 
     async createTask(target: ContainerTarget, title: string) {
       const trimmed = title.trim();
-      const listId = target.kind === "list" ? target.listId : defaultListId();
-      if (!trimmed || !listId) return;
+      if (!trimmed) return;
       const input = {
-        list_id: listId,
+        list_id: target.kind === "list" ? target.listId : null,
         title: trimmed,
         scheduled_date: target.kind === "day" ? target.date : null,
         position: positionAfterLast(tasksIn(target).map((t) => t.position)),
@@ -252,7 +251,7 @@ export function createActions({ store, dispatch, get }: Deps) {
     moveTo(id: string, target: ContainerTarget) {
       const current = task(id);
       if (!current || inContainer(current, target)) return;
-      const patch = placementPatch(current, target, positionAfterLast(tasksIn(target, id).map((t) => t.position)));
+      const patch = placementPatch(target, positionAfterLast(tasksIn(target, id).map((t) => t.position)));
       const optimistic = detachesOccurrence(current, patch) ? { ...patch, recurrence_id: null } : patch;
       return mutateTask(id, optimistic, () => store.moveTask(id, patch));
     },
@@ -269,7 +268,7 @@ export function createActions({ store, dispatch, get }: Deps) {
       const index = overIndex === -1 ? others.length : overIndex + (placeAfter ? 1 : 0);
       const position =
         positionBetween(others[index - 1]?.position, others[index]?.position) ?? others[index]?.position ?? 0;
-      dispatch({ type: "taskPatched", id, patch: placementPatch(current, target, position) });
+      dispatch({ type: "taskPatched", id, patch: placementPatch(target, position) });
     },
 
     cancelPlacement(snapshot: Task) {
@@ -294,38 +293,40 @@ export function createActions({ store, dispatch, get }: Deps) {
         store.reorder(others).catch((err) => notify(errorMessage(err, "Couldn't save the order")));
       }
 
-      const patch = placementPatch(snapshot, target, position);
+      const patch = placementPatch(target, position);
       const optimistic = detachesOccurrence(snapshot, patch) ? { ...patch, recurrence_id: null } : patch;
       return mutateTask(snapshot.id, optimistic, () => store.moveTask(snapshot.id, patch), snapshot);
     },
 
+    /** Removes the task (and, for "future", the open later repeats) right away; restores them on error. */
     async deleteTask(id: string, scope: DeleteScope) {
       const current = task(id);
       if (!current || isTempId(id)) return;
       const recurrence = current.recurrence_id ? get().recurrences[current.recurrence_id] : undefined;
       const date = current.scheduled_date;
+      const future = Boolean(recurrence && date && scope === "future");
+      const removed = Object.values(get().tasks).filter(
+        (t) =>
+          t.id === id ||
+          (future && t.recurrence_id === recurrence?.id && !t.done && (t.scheduled_date ?? "") >= (date ?? "")),
+      );
+      dispatch({ type: "tasksRemoved", ids: removed.map((t) => t.id) });
       try {
-        if (recurrence && date && scope === "future") {
+        if (recurrence && date && future) {
           const updated = await store.updateRecurrence(recurrence.id, { until: addDays(date, -1) });
           dispatch({ type: "recurrenceUpserted", recurrence: updated });
           await store.deleteOpenInstances(recurrence.id, date);
           if (current.done) await store.deleteTask(id);
-          dispatch({
-            type: "tasksRemoved",
-            ids: Object.values(get().tasks)
-              .filter((t) => t.id === id || (t.recurrence_id === recurrence.id && !t.done && (t.scheduled_date ?? "") >= date))
-              .map((t) => t.id),
-          });
           return;
         }
         if (recurrence && date && !recurrence.exdates.includes(date)) {
           const updated = await store.updateRecurrence(recurrence.id, { exdates: [...recurrence.exdates, date] });
           dispatch({ type: "recurrenceUpserted", recurrence: updated });
         }
-        dispatch({ type: "tasksRemoved", ids: [id] });
         await store.deleteTask(id);
       } catch (err) {
-        dispatch({ type: "tasksUpserted", tasks: [current] });
+        dispatch({ type: "tasksUpserted", tasks: removed });
+        if (recurrence) await syncRecurrences().catch(() => undefined);
         notify(errorMessage(err, "Couldn't delete the task"));
       }
     },
@@ -455,8 +456,10 @@ export function createActions({ store, dispatch, get }: Deps) {
         if (!recurrence) {
           if (config.kind === "none") return;
           const dtstart = current.scheduled_date ?? today();
+          const templateList = current.list_id ?? defaultListId();
+          if (!templateList) return;
           const created = await store.createRecurrence({
-            list_id: current.list_id,
+            list_id: templateList,
             rrule: buildRule(config, dtstart)!,
             dtstart,
             until: config.until,
@@ -465,7 +468,7 @@ export function createActions({ store, dispatch, get }: Deps) {
             notes_text: current.notes_text,
           });
           dispatch({ type: "recurrenceUpserted", recurrence: created });
-          const patch: TaskPatch = { recurrence_id: created.id, scheduled_date: dtstart };
+          const patch: TaskPatch = { recurrence_id: created.id, scheduled_date: dtstart, list_id: null };
           if (!current.scheduled_date) {
             patch.position = positionAfterLast(tasksIn({ kind: "day", date: dtstart }).map((t) => t.position));
           }
@@ -504,12 +507,7 @@ export function createActions({ store, dispatch, get }: Deps) {
       const current = task(taskId);
       const recurrenceId = current?.recurrence_id;
       if (!current || !recurrenceId || !current.scheduled_date) return;
-      const template = {
-        title: current.title,
-        notes: current.notes,
-        notes_text: current.notes_text,
-        list_id: current.list_id,
-      };
+      const template = { title: current.title, notes: current.notes, notes_text: current.notes_text };
       try {
         dispatch({ type: "recurrenceUpserted", recurrence: await store.updateRecurrence(recurrenceId, template) });
         await store.updateFutureInstances(recurrenceId, current.scheduled_date, template);

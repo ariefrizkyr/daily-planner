@@ -15,15 +15,18 @@ import { SubtaskList } from "./subtask-list";
 import { TaskMetaFields } from "./task-meta-fields";
 import { TitleField } from "./title-field";
 
-/** Right-side drawer on desktop, full-screen sheet on mobile. */
-export function TaskDrawer() {
+/**
+ * Task details: a centered modal on desktop, a full-screen sheet on mobile.
+ * Popovers inside (date, lists) are portaled, so the scrolling body never clips them.
+ */
+export function TaskDetails() {
   const { openTaskId } = usePlannerState();
   const task = useTask(openTaskId);
   if (!task) return null;
-  return <DrawerPanel key={task.id} task={task} />;
+  return <DetailsDialog key={task.id} task={task} />;
 }
 
-function DrawerPanel({ task }: { task: Task }) {
+function DetailsDialog({ task }: { task: Task }) {
   const { openTask, toggleDone, updateTask, updateNotes, setRepeat, applyToFuture, deleteTask, moveTo } = usePlanner();
   const { recurrences, lists, today } = usePlannerState();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -37,15 +40,15 @@ function DrawerPanel({ task }: { task: Task }) {
   const editedRecurring = () => recurrence && setScopePrompt(true);
 
   return (
-    <div className="fixed inset-0 z-40">
-      <div aria-hidden className="absolute inset-0 bg-ink/10" onClick={close} />
+    <div className="fixed inset-0 z-40 flex md:items-center md:justify-center md:p-6">
+      <div aria-hidden className="absolute inset-0 animate-fade-in bg-ink/15 backdrop-blur-[2px]" onClick={close} />
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={`Task: ${task.title}`}
         tabIndex={-1}
-        className="absolute inset-0 flex flex-col bg-card shadow-lift focus:outline-none md:inset-y-0 md:left-auto md:right-0 md:w-[min(520px,100vw)] md:border-l md:border-line"
+        className="relative flex h-full w-full animate-dialog-in flex-col bg-card shadow-lift focus:outline-none md:h-auto md:max-h-[85vh] md:max-w-[720px] md:rounded-2xl md:border md:border-line"
       >
         <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-4">
           <CheckButton
@@ -67,7 +70,7 @@ function DrawerPanel({ task }: { task: Task }) {
           </IconButton>
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-5 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-5 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:flex-auto md:px-6 md:pb-6">
           <TitleField
             value={task.title}
             done={task.done}
@@ -127,7 +130,7 @@ function DrawerPanel({ task }: { task: Task }) {
           )}
 
           <div className="flex flex-col gap-2.5">
-            <TaskMetaFields task={task} onContentEdit={editedRecurring} />
+            <TaskMetaFields task={task} />
             {today && (
               <RepeatPicker
                 key={recurrence ? `${recurrence.id}:${recurrence.rrule}:${recurrence.until}` : "none"}

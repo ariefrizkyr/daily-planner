@@ -127,18 +127,18 @@ export function reducer(state: PlannerState, action: Action): PlannerState {
       return { ...state, lists: lists.sort((a, b) => a.position - b.position) };
     }
     case "listRemoved": {
+      // The list's tasks go with it; scheduled tasks have no list.
       const fallback = state.lists.find((l) => l.is_default);
-      const lists = state.lists.filter((l) => l.id !== action.id);
-      const tasks = Object.fromEntries(
-        Object.entries(state.tasks).map(([id, t]) =>
-          t.list_id === action.id && fallback ? [id, { ...t, list_id: fallback.id }] : [id, t],
-        ),
-      );
+      const removed = Object.values(state.tasks).filter((t) => t.list_id === action.id);
+      const tasks = { ...state.tasks };
+      removed.forEach((t) => delete tasks[t.id]);
+      const closed = removed.some((t) => t.id === state.openTaskId);
       return {
         ...state,
-        lists,
+        lists: state.lists.filter((l) => l.id !== action.id),
         tasks,
         activeListId: state.activeListId === action.id ? (fallback?.id ?? null) : state.activeListId,
+        openTaskId: closed ? null : state.openTaskId,
       };
     }
     case "recurrenceUpserted":

@@ -1,6 +1,6 @@
 "use client";
 
-import { TaskDrawer } from "@/components/task/task-drawer";
+import { TaskDetails } from "@/components/task/task-details";
 import { Toaster } from "@/components/ui/toaster";
 import { PlannerProvider, usePlannerState } from "@/hooks/planner/provider";
 import { useIsMobile } from "@/hooks/use-media-query";
@@ -44,7 +44,7 @@ function PlannerShell({ user }: { user: PlannerUser }) {
         </div>
       </PlannerDnd>
       {isMobile && <MobileTabBar />}
-      <TaskDrawer />
+      <TaskDetails />
       <SettingsDialog />
       <Toaster />
     </div>

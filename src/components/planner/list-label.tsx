@@ -28,17 +28,3 @@ export function ListLabel({ list }: { list: PlannerList }) {
     </span>
   );
 }
-
-/** Small tinted chip naming a task's list on day cards. */
-export function ListChip({ list }: { list: PlannerList }) {
-  const tint = list.color ? TINT[list.color] : null;
-  return (
-    <span
-      className="inline-flex max-w-[9rem] items-center gap-1 truncate rounded-full px-2 py-0.5 text-xs"
-      style={{ background: tint?.bg ?? "var(--panel)", color: tint?.ink ?? "var(--ink-muted)" }}
-    >
-      {list.emoji && <span aria-hidden>{list.emoji}</span>}
-      <span className="truncate">{list.name}</span>
-    </span>
-  );
-}

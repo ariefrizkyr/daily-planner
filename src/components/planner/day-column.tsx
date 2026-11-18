@@ -51,7 +51,7 @@ export const DayColumn = memo(function DayColumn({ date, isToday, isPast }: DayC
         <QuickAdd target={{ kind: "day", date }} label={`Add a task for ${label}`} />
       </div>
       <div className="-mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-1">
-        <TaskDropList containerId={containerId} tasks={tasks} label={`Tasks for ${label}`} showList />
+        <TaskDropList containerId={containerId} tasks={tasks} label={`Tasks for ${label}`} />
       </div>
     </section>
   );

@@ -19,7 +19,12 @@ export function parseContainer(id: string): ContainerTarget | null {
 }
 
 export function containerOf(task: Pick<Task, "scheduled_date" | "list_id">): ContainerId {
-  return task.scheduled_date ? dayContainer(task.scheduled_date) : listContainer(task.list_id);
+  return task.scheduled_date ? dayContainer(task.scheduled_date) : listContainer(task.list_id ?? "");
+}
+
+/** A task is either scheduled (no list) or filed in a list. Mirrors the SQL check `tasks_list_xor_scheduled`. */
+export function hasValidPlacement(task: Pick<Task, "scheduled_date" | "list_id">): boolean {
+  return (task.scheduled_date === null) === (task.list_id !== null);
 }
 
 function byPosition(a: Task, b: Task): number {
@@ -35,7 +40,7 @@ export function sortTasks(tasks: Task[], moveDoneToBottom: boolean): Task[] {
 
 /**
  * Checking an unscheduled task completes it and moves it to today (appended at
- * the end). Scheduled tasks just flip their done state and stay in place.
+ * the end), leaving its list. Scheduled tasks just flip their done state.
  */
 export function completionPatch(
   task: Task,
@@ -47,22 +52,22 @@ export function completionPatch(
   const patch: TaskPatch = { done, done_at: done ? nowIso : null };
   if (done && task.scheduled_date === null) {
     patch.scheduled_date = today;
+    patch.list_id = null;
     patch.position = positionAfterLast(todayPositions);
   }
   return patch;
 }
 
 /**
- * Day targets keep the task's own list; dropping on the list panel unschedules
- * it into the list that panel shows.
+ * Day targets schedule the task and take it out of its list; dropping on the
+ * list panel unschedules it into the list that panel shows.
  */
 export function placementPatch(
-  task: Pick<Task, "list_id">,
   target: ContainerTarget,
   position: number,
 ): Pick<Task, "scheduled_date" | "list_id" | "position"> {
   return target.kind === "day"
-    ? { scheduled_date: target.date, list_id: task.list_id, position }
+    ? { scheduled_date: target.date, list_id: null, position }
     : { scheduled_date: null, list_id: target.listId, position };
 }
 
@@ -126,7 +131,7 @@ export function planRollover(
       id: t.id,
       patch: {
         scheduled_date: target,
-        list_id: toBrainDump ? defaultListId : t.list_id,
+        list_id: toBrainDump ? defaultListId : null,
         rolled_over_count: t.rolled_over_count + 1,
       },
     })),

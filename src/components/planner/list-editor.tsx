@@ -77,7 +77,7 @@ export function ListEditor({ list, onSave, onCancel, onDelete }: ListEditorProps
       </fieldset>
       {confirmingDelete ? (
         <div className="flex items-center justify-between gap-2 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn-ink">
-          <span>Delete list? Its tasks move to Brain Dump.</span>
+          <span>Delete list and its unscheduled tasks? Scheduled tasks stay on their days.</span>
           <span className="flex shrink-0 gap-1">
             <button type="button" onClick={() => setConfirmingDelete(false)} className="rounded-lg px-2 py-1 hover:underline">
               Keep

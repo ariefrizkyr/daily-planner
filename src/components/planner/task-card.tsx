@@ -9,27 +9,23 @@ import { isTempId } from "@/hooks/planner/actions";
 import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
 import { isMissedOccurrence, type ContainerId } from "@/lib/rules";
 import type { Task } from "@/lib/types";
-import { ListChip } from "./list-label";
 import { MoveMenu } from "./move-menu";
 
 interface TaskCardViewProps {
   task: Task;
-  showList?: boolean;
   /** Rendered inside the drag overlay: no interactive children. */
   overlay?: boolean;
   handleRef?: (el: HTMLElement | null) => void;
   handleProps?: HTMLAttributes<HTMLElement>;
 }
 
-export function TaskCardView({ task, showList = false, overlay = false, handleRef, handleProps }: TaskCardViewProps) {
+export function TaskCardView({ task, overlay = false, handleRef, handleProps }: TaskCardViewProps) {
   const { toggleDone, openTask } = usePlanner();
-  const { lists, today } = usePlannerState();
-  const list = showList ? lists.find((l) => l.id === task.list_id) : undefined;
+  const { today } = usePlannerState();
   const subtasksDone = task.subtasks.filter((s) => s.done).length;
   const missed = today ? isMissedOccurrence(task, today) : false;
   const pending = isTempId(task.id);
-  const hasMeta =
-    task.notes_text || task.subtasks.length || task.recurrence_id || missed || task.rolled_over_count > 0 || list;
+  const hasMeta = task.notes_text || task.subtasks.length || task.recurrence_id || missed || task.rolled_over_count > 0;
 
   return (
     <div
@@ -89,7 +85,6 @@ export function TaskCardView({ task, showList = false, overlay = false, handleRe
               ↻ {task.rolled_over_count}
             </span>
           )}
-          {list && <ListChip list={list} />}
         </div>
       ) : null}
     </div>
@@ -99,10 +94,9 @@ export function TaskCardView({ task, showList = false, overlay = false, handleRe
 interface SortableTaskCardProps {
   task: Task;
   containerId: ContainerId;
-  showList?: boolean;
 }
 
-export function SortableTaskCard({ task, containerId, showList }: SortableTaskCardProps) {
+export function SortableTaskCard({ task, containerId }: SortableTaskCardProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
     data: { containerId },
@@ -116,7 +110,7 @@ export function SortableTaskCard({ task, containerId, showList }: SortableTaskCa
       className={`touch-manipulation list-none ${isDragging ? "opacity-40" : ""}`}
       {...listeners}
     >
-      <TaskCardView task={task} showList={showList} handleRef={setActivatorNodeRef} handleProps={attributes} />
+      <TaskCardView task={task} handleRef={setActivatorNodeRef} handleProps={attributes} />
     </li>
   );
 }

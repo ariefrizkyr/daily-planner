@@ -35,13 +35,15 @@ export function createSeed(today: string): LocalData {
   ];
 
   let counter = 0;
-  const task = (partial: Partial<Task> & Pick<Task, "title" | "list_id">): Task => {
+  // Pass `list_id` for unscheduled tasks, `scheduled_date` for scheduled ones.
+  const task = (partial: Partial<Task> & Pick<Task, "title">): Task => {
     counter += 1;
     const id = partial.id ?? `task-${counter}`;
     const notes = partial.notes ?? null;
     return {
       id,
       notes,
+      list_id: null,
       notes_text: notesToText(notes),
       scheduled_date: null,
       position: counter * POSITION_STEP,
@@ -78,24 +80,23 @@ export function createSeed(today: string): LocalData {
     task({ title: "Look into a standing desk", list_id: ids.brainDump, notes: { type: "doc", content: [para(text("Budget around 400, needs a cable tray."))] } }),
     task({ title: "Call the dentist", list_id: ids.personal }),
     task({ title: "Read “The Overstory”", list_id: ids.reading }),
+    task({ title: "Draft the team offsite agenda", list_id: ids.work }),
     task({
       title: "Quarterly planning prep",
-      list_id: ids.work,
       scheduled_date: today,
       notes: planNotes,
       subtasks: [sub("sub-1", "Collect metrics", true), sub("sub-2", "Book a room"), sub("sub-3", "Send invite")],
     }),
-    task({ title: "Reply to Sam about the offsite", list_id: ids.work, scheduled_date: today, done: true, done_at: now }),
-    task({ title: "Pick up dry cleaning", list_id: ids.personal, scheduled_date: today }),
-    task({ title: "Update the onboarding checklist", list_id: ids.work, scheduled_date: addDays(today, -1), rolled_over_count: 3 }),
-    task({ title: "Water the herbs", list_id: ids.personal, scheduled_date: addDays(today, -1), done: true, done_at: now }),
+    task({ title: "Reply to Sam about the offsite", scheduled_date: today, done: true, done_at: now }),
+    task({ title: "Pick up dry cleaning", scheduled_date: today }),
+    task({ title: "Update the onboarding checklist", scheduled_date: addDays(today, -1), rolled_over_count: 3 }),
+    task({ title: "Water the herbs", scheduled_date: addDays(today, -1), done: true, done_at: now }),
     task({
       title: "Write the release notes",
-      list_id: ids.work,
       scheduled_date: addDays(today, 1),
       subtasks: [sub("sub-4", "Collect merged PRs"), sub("sub-5", "Screenshots")],
     }),
-    task({ title: "Book train tickets", list_id: ids.personal, scheduled_date: addDays(today, 2) }),
+    task({ title: "Book train tickets", scheduled_date: addDays(today, 2) }),
   ];
 
   const recurrences: Recurrence[] = [

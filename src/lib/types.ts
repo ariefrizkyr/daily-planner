@@ -27,7 +27,8 @@ export interface Subtask {
 
 export interface Task {
   id: string;
-  list_id: string;
+  /** Only unscheduled tasks belong to a list: null exactly when `scheduled_date` is set. */
+  list_id: string | null;
   title: string;
   notes: NotesDoc | null;
   notes_text: string;
@@ -61,6 +62,7 @@ export type SubtaskPatch = Partial<Pick<Subtask, "title" | "done" | "position">>
 
 export interface Recurrence {
   id: string;
+  /** Template default only; instances are scheduled and have no list. */
   list_id: string;
   /** Rule body without DTSTART/UNTIL, e.g. `FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,WE`. */
   rrule: string;
@@ -110,7 +112,7 @@ export interface SearchHit {
   id: string;
   title: string;
   notes_text: string;
-  list_id: string;
+  list_id: string | null;
   scheduled_date: ISODate | null;
   done: boolean;
   recurrence_id: string | null;

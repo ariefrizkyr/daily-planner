@@ -11,12 +11,11 @@ interface TaskDropListProps {
   containerId: ContainerId;
   tasks: Task[];
   label: string;
-  showList?: boolean;
   empty?: ReactNode;
 }
 
 /** A droppable, sortable column of task cards (a day or a list). */
-export function TaskDropList({ containerId, tasks, label, showList, empty }: TaskDropListProps) {
+export function TaskDropList({ containerId, tasks, label, empty }: TaskDropListProps) {
   const { setNodeRef, isOver } = useDroppable({ id: containerId, data: { containerId } });
 
   return (
@@ -29,7 +28,7 @@ export function TaskDropList({ containerId, tasks, label, showList, empty }: Tas
         }`}
       >
         {tasks.map((task) => (
-          <SortableTaskCard key={task.id} task={task} containerId={containerId} showList={showList} />
+          <SortableTaskCard key={task.id} task={task} containerId={containerId} />
         ))}
         {tasks.length === 0 && empty}
       </ul>

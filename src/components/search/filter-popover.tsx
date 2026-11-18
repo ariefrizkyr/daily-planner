@@ -71,6 +71,7 @@ export function FilterPopover({ filters, onChange, compact = false }: FilterPopo
 
           <fieldset>
             <legend className="px-3 pb-1 text-xs font-medium uppercase tracking-wide text-ink-faint">Lists</legend>
+            <p className="px-3 pb-1 text-xs text-ink-faint">Only unscheduled tasks belong to a list.</p>
             {lists.map((list) => (
               <label key={list.id} className="flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-xl px-3 text-[15px] hover:bg-card-hover">
                 <ListLabel list={list} />
