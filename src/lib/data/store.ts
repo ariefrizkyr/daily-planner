@@ -77,7 +77,12 @@ export interface PlannerStore {
   /** Creates missing recurring instances inside the window; returns how many. */
   materialize(from: ISODate, to: ISODate): Promise<number>;
 
-  rollover(dryRun: boolean): Promise<RolloverResult>;
+  /**
+   * `manual`: "Close day" (closes today, records `last_closed_date`); otherwise
+   * the automatic rollover, a no-op unless `auto_rollover` is on.
+   * `dryRun` computes the result without changing anything.
+   */
+  rollover(options: { manual: boolean; dryRun: boolean }): Promise<RolloverResult>;
   search(query: string, filters: SearchFilters): Promise<SearchHit[]>;
 
   signOut(): Promise<void>;

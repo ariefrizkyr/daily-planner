@@ -74,18 +74,26 @@ export interface Recurrence {
   notes_text: string;
 }
 
-export type RolloverMode = "auto" | "manual";
-export type RolloverDestination = "next_day" | "brain_dump";
+export type RolloverDestination = "next_day" | "next_working_day" | "brain_dump";
+
+/** ISO weekdays, Monday = 1 … Sunday = 7. */
+export const DEFAULT_WORK_DAYS = [1, 2, 3, 4, 5];
 
 export interface UserSettings {
-  rollover_mode: RolloverMode;
+  /** Close ended days automatically on load/focus. "Close day" works either way. */
+  auto_rollover: boolean;
   rollover_destination: RolloverDestination;
   /** Local `HH:MM` at which a planner day ends. */
   rollover_time: string;
   /** IANA zone; null until the browser reports one. */
   timezone: string | null;
   move_done_to_bottom: boolean;
+  /** ISO weekdays (Monday = 1), sorted, at least one. */
+  work_days: number[];
+  /** Planner day of the last automatic rollover. */
   last_rollover_date: ISODate | null;
+  /** Last day closed with "Close day"; automatic rollover leaves it and earlier days alone. */
+  last_closed_date: ISODate | null;
 }
 
 export interface RolloverResult {

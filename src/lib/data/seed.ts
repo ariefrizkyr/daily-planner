@@ -1,7 +1,7 @@
 import { addDays, isoWeekday } from "../dates";
 import { notesToText } from "../notes";
 import { POSITION_STEP } from "../position";
-import type { NotesDoc, PlannerList, Recurrence, Task, UserSettings } from "../types";
+import { DEFAULT_WORK_DAYS, type NotesDoc, type PlannerList, type Recurrence, type Task, type UserSettings } from "../types";
 
 export interface LocalData {
   lists: PlannerList[];
@@ -125,12 +125,14 @@ export function createSeed(today: string): LocalData {
   ];
 
   const settings: UserSettings = {
-    rollover_mode: "manual",
+    auto_rollover: false,
     rollover_destination: "next_day",
     rollover_time: "00:00",
     timezone: null,
     move_done_to_bottom: false,
+    work_days: [...DEFAULT_WORK_DAYS],
     last_rollover_date: null,
+    last_closed_date: null,
   };
 
   return { lists, tasks, recurrences, settings };

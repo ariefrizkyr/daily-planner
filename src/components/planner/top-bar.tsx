@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, PanelLeft, Settings } from "lucide-react";
+import { ChevronLeft, ChevronRight, Focus, PanelLeft, Settings, X } from "lucide-react";
 import { FilterPopover } from "@/components/search/filter-popover";
 import { SearchBar } from "@/components/search/search-bar";
 import { useSearchState } from "@/components/search/use-search-state";
@@ -12,15 +12,35 @@ import type { PlannerUser } from "@/lib/types";
 import { AccountMenu } from "./account-menu";
 import { useView } from "./view-context";
 
+const pill =
+  "inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border px-3.5 text-sm transition-colors duration-150 pointer-coarse:h-11";
+
 export function TopBar({ user }: { user: PlannerUser }) {
   const { today } = usePlannerState();
-  const { sidebarOpen, toggleSidebar, visibleDate, scrollToDate, setSettingsOpen, setMobileTab } = useView();
+  const view = useView();
+  const { sidebarOpen, toggleSidebar, visibleDate, scrollToDate, setSettingsOpen, setMobileTab, setFocusMode } = view;
   const isMobile = useIsMobile();
   const { query, filters, setQuery, setFilters } = useSearchState();
   const step = (delta: number) => {
     const from = visibleDate ?? today;
     if (from) scrollToDate(addDays(from, delta));
   };
+
+  if (view.focusMode) {
+    return (
+      <header className="flex h-14 min-w-0 shrink-0 items-center gap-2 bg-today px-3 md:h-16 md:px-5">
+        <span className="inline-flex items-center gap-2 text-sm text-ink-muted">
+          <Focus size={16} aria-hidden /> Focus
+        </span>
+        <div className="ml-auto flex items-center gap-2">
+          <AccountMenu user={user} />
+          <button type="button" onClick={() => setFocusMode(false)} className={`${pill} border-transparent bg-accent-soft font-medium text-ink hover:bg-card`}>
+            <X size={16} aria-hidden /> Exit focus
+          </button>
+        </div>
+      </header>
+    );
+  }
 
   return (
     <header className="relative flex h-14 min-w-0 shrink-0 items-center gap-1.5 border-b border-line bg-bg px-2 md:h-16 md:gap-2 md:px-4">
@@ -36,7 +56,7 @@ export function TopBar({ user }: { user: PlannerUser }) {
           setMobileTab("days");
           scrollToDate(today);
         }}
-        className="h-10 rounded-xl border border-line px-3.5 text-sm text-ink transition-colors duration-150 hover:bg-card pointer-coarse:h-11"
+        className={`${pill} border-line text-ink hover:bg-card`}
       >
         Today
       </button>
@@ -51,6 +71,15 @@ export function TopBar({ user }: { user: PlannerUser }) {
       <div className="ml-auto flex items-center justify-end gap-1.5 md:flex-1 md:gap-2">
         <SearchBar query={query} filters={filters} onQueryChange={setQuery} compact={isMobile} />
         <FilterPopover filters={filters} onChange={setFilters} compact={isMobile} />
+        {isMobile ? (
+          <IconButton label="Focus on today" onClick={() => setFocusMode(true)}>
+            <Focus size={18} aria-hidden />
+          </IconButton>
+        ) : (
+          <button type="button" onClick={() => setFocusMode(true)} title="Focus on today" className={`${pill} border-line text-ink-muted hover:bg-card hover:text-ink`}>
+            <Focus size={16} aria-hidden /> Focus
+          </button>
+        )}
         {!isMobile && (
           <IconButton label="Settings" onClick={() => setSettingsOpen(true)}>
             <Settings size={18} aria-hidden />

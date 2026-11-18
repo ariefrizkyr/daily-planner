@@ -2,7 +2,8 @@
 
 import { useLayoutEffect, useMemo, useRef, type UIEvent } from "react";
 import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
-import { diffDays, eachDay } from "@/lib/dates";
+import { diffDays, eachDay, isoWeekday } from "@/lib/dates";
+import { DEFAULT_WORK_DAYS } from "@/lib/types";
 import { DayColumn } from "./day-column";
 import { useView } from "./view-context";
 
@@ -19,7 +20,8 @@ function columnStride(scroller: HTMLElement): number {
  * current view in place by compensating scrollLeft.
  */
 export function DaysBoard() {
-  const { range, today } = usePlannerState();
+  const { range, today, settings } = usePlannerState();
+  const workDays = settings?.work_days ?? DEFAULT_WORK_DAYS;
   const { extendRange } = usePlanner();
   const { scrollTarget, setVisibleDate, isDragging } = useView();
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -72,7 +74,13 @@ export function DaysBoard() {
       }`}
     >
       {days.map((date) => (
-        <DayColumn key={date} date={date} isToday={date === today} isPast={today !== null && date < today} />
+        <DayColumn
+          key={date}
+          date={date}
+          isToday={date === today}
+          isPast={today !== null && date < today}
+          isOffDay={!workDays.includes(isoWeekday(date))}
+        />
       ))}
     </div>
   );

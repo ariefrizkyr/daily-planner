@@ -12,8 +12,10 @@ Next.js 16 (App Router, Cache Components) · React 19 · Tailwind v4 · Supabase
 - **Drag and drop** between lists and days and within them (mouse, long-press on touch, keyboard via the grip handle), with fractional positions and optimistic updates. Every card also has a **⋯** menu (Today, Tomorrow, pick a date, any list, open details, and a two-step *Delete*: tap, then "Tap again to delete"; repeating tasks then ask *This task only / All future*).
 - **Completing** a task turns it soft green without striking it through. Checking an *unscheduled* task completes it and moves it out of its list to today.
 - **Task details**: a centered modal (full-screen sheet on mobile) with title, rich-text notes (bold, italic, underline, strike, nested bullet/numbered lists with Tab/Shift+Tab, links with ⌘/Ctrl+K), subtasks (reorderable, with a `2/5` progress badge on the card), list (unscheduled tasks) or date with *Unschedule to…*, repeat and a two-step delete.
-- **Rollover**: manual ("Close day" on today, with a preview) or automatic (on load/focus). Rolled-over tasks show `↻ n`; at 3 or more the task details gently ask whether the task is still relevant.
-- **Repeating tasks**: daily, weekdays, weekly on chosen days, monthly, or every N days/weeks/months, with an optional end date.
+- **Rollover**: "Close day" on today is always there (with a preview: "3 open tasks → Mon 24 Nov (next working day)"). *Auto rollover* (off by default) also closes ended days on load/focus, skipping days you already closed by hand. Open tasks move to the *next day*, the *next working day* or *Brain Dump*. Rolled-over tasks show `↻ n`; at 3 or more the task details gently ask whether the task is still relevant.
+- **Work days**: pick your work days in Settings (Mon–Fri by default). They drive the "Work days" repeat, the "next working day" rollover, and a slightly muted header on days off.
+- **Repeating tasks**: daily, work days, weekly on chosen days, monthly, or every N days/weeks/months, with an optional end date. "Work days" saves the days you have at that moment; changing the setting later doesn't rewrite existing series.
+- **Focus mode**: the *Focus* button in the header shows only today, in one calm centered column (add, check, reorder, ⋯ menu, details, Close day all work as usual). *Exit focus* (top right) or Esc leaves it. It survives a refresh (`?focus=1` + localStorage). *Quick dump* (button or `Q`) files a thought as an unscheduled task in a list (Brain Dump by default, the last choice is remembered) without putting it on today.
 - **Search & filter**: press `/` to search titles, notes and subtask titles. Filter by status, list, has-subtasks, recurring, date range or unscheduled. The state is mirrored in the URL.
 - **Mobile**: a Lists | Days tab bar, one full-width day at a time with a week strip, a full-screen task sheet, 16px inputs and 44px tap targets.
 - **Theme**: System / Light / Dark (warm paper / soft charcoal, sage accent).
@@ -22,7 +24,7 @@ Next.js 16 (App Router, Cache Components) · React 19 · Tailwind v4 · Supabase
 
 1. **Install**: `npm install`
 2. **Supabase project**: create one at [supabase.com](https://supabase.com).
-3. **Database**: apply the migrations in `supabase/migrations/` in order, either with `supabase db push` (Supabase CLI, linked project) or by pasting each file into the SQL editor. `0001_init.sql` creates the tables, RLS policies, triggers and RPCs, and backfills existing users. `0002_task_list_nullable.sql` makes `tasks.list_id` nullable for scheduled tasks (data fix, then the `tasks_list_xor_scheduled` check) and updates the triggers, policies and RPCs accordingly.
+3. **Database**: apply the migrations in `supabase/migrations/` in order, either with `supabase db push` (Supabase CLI, linked project) or by pasting each file into the SQL editor. `0001_init.sql` creates the tables, RLS policies, triggers and RPCs, and backfills existing users. `0002_task_list_nullable.sql` makes `tasks.list_id` nullable for scheduled tasks (data fix, then the `tasks_list_xor_scheduled` check) and updates the triggers, policies and RPCs accordingly. `0003_workdays_rollover.sql` adds `work_days`, `auto_rollover` (backfilled from the old `rollover_mode`, which it drops) and `last_closed_date`, allows the `next_working_day` destination, and replaces `rollover_open_tasks` with a 3-argument version.
 4. **Google sign-in**:
    - In Google Cloud Console create an OAuth client (type *Web application*). Add the Authorized redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`.
    - In Supabase → Authentication → Providers → Google, enable the provider and paste the client ID and secret.
@@ -65,10 +67,10 @@ src/
     rules.ts                  shared planner rules (containers, ordering, completion, rollover plan)
     dates.ts                  calendar-day math in the user's timezone
     recurrence.ts             repeat config ↔ RRULE, occurrences (rrule lib)
-    search.ts, notes.ts, position.ts
+    search.ts, notes.ts, position.ts, browser.ts (URL/keyboard helpers)
   hooks/planner/              client state: reducer + external store, optimistic actions, provider
   components/
-    planner/                  shell, top bar, list panel, days board, cards, dnd, settings
+    planner/                  shell, top bar, list panel, days board, focus view, quick dump, cards, dnd, settings
     task/                     details modal, Tiptap notes editor, subtasks, repeat picker
     search/                   search box, results, filters
     ui/                       popover, date picker, buttons, toaster
@@ -77,10 +79,11 @@ src/
 - **Auth with Cache Components**: `page.tsx` is synchronous and renders a static skeleton. The request-time session read (`cookies()`) happens in `PlannerGate` inside `<Suspense>`, so the route is partially prerendered. In demo mode the page is fully static.
 - **State**: `PlannerProvider` holds a tiny external store (`useSyncExternalStore`) so actions can read the latest state synchronously. Mutations are applied optimistically and rolled back with a toast on error. Positions are floats (midpoint of the neighbours), and a container is re-spread only when the gap runs out.
 - **Dates**: all dates are `date` / `YYYY-MM-DD`, never shifted timestamps. "Today" is the user's local date in `user_settings.timezone`, shifted back by `rollover_time`. So with "day ends at 04:00", 01:30 still counts as yesterday. It is computed after mount (no hydration mismatch), every minute, and on focus. The timezone is taken from the browser on first login.
-- **Rollover**: `rollover_open_tasks(p_user, p_dry_run)` (plpgsql, security invoker + RLS, `pg_advisory_xact_lock` per user).
-  - *Manual*: "Close day" moves open tasks on days ≤ today to tomorrow, or to Brain Dump.
-  - *Auto*: on load and focus, open tasks on days that have ended move to today (or Brain Dump). This runs at most once per planner day, tracked by `last_rollover_date`.
-  - Moving to the next day keeps `list_id` null; moving to Brain Dump unschedules the task into the default list.
+- **Rollover**: `rollover_open_tasks(p_user, p_dry_run, p_manual)` (plpgsql, security invoker + RLS, `pg_advisory_xact_lock` per user).
+  - *Manual* (`p_manual = true`, the "Close day" button, regardless of the auto setting): open tasks on days ≤ today move to the destination computed from today, and `last_closed_date` becomes today.
+  - *Auto* (`p_manual = false`, on load and focus): a no-op unless `auto_rollover` is on. It runs at most once per planner day (`last_rollover_date`) and closes every ended day (< today) that is after `last_closed_date`, so a day you closed by hand is never closed again. The destination is computed from yesterday, so tasks from several missed days all land on today (next day), the first work day from today on (next working day), or Brain Dump.
+  - *Next working day* is the first date after the closed day whose ISO weekday is in `work_days` (`nextWorkingDay` in `dates.ts`, the same loop in SQL).
+  - Moving to a day keeps `list_id` null; moving to Brain Dump unschedules the task into the default list.
   - Each moved task gets `rolled_over_count + 1`. Recurring instances never roll; they are labelled *missed*.
   - A dry run does the real work, then raises a custom SQLSTATE that an inner `BEGIN … EXCEPTION` block catches. The changes roll back but the computed JSON survives, and it feeds the "Close day" preview.
 - **List placement**: the check `(scheduled_date is null) = (list_id is not null)` enforces the list-or-day rule. A `tasks_normalize_placement` trigger clears `list_id` when a task is scheduled and files list-less unscheduled tasks into Brain Dump, so older clients keep working; the app sends the right shape itself (`placementPatch`, `completionPatch`, `planRollover` in `rules.ts`), and the demo store asserts it.

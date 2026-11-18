@@ -1,15 +1,16 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { createClient } from "../supabase/client";
 import { completionPatch } from "../rules";
-import type {
-  ListColor,
-  PlannerList,
-  Recurrence,
-  RolloverResult,
-  SearchHit,
-  Subtask,
-  Task,
-  UserSettings,
+import {
+  DEFAULT_WORK_DAYS,
+  type ListColor,
+  type PlannerList,
+  type Recurrence,
+  type RolloverResult,
+  type SearchHit,
+  type Subtask,
+  type Task,
+  type UserSettings,
 } from "../types";
 import type { PlannerStore } from "./store";
 
@@ -81,12 +82,14 @@ function toRecurrence(row: Row): Recurrence {
 
 function toSettings(row: Row): UserSettings {
   return {
-    rollover_mode: row.rollover_mode as UserSettings["rollover_mode"],
+    auto_rollover: Boolean(row.auto_rollover),
     rollover_destination: row.rollover_destination as UserSettings["rollover_destination"],
     rollover_time: String(row.rollover_time ?? "00:00").slice(0, 5),
     timezone: (row.timezone as string | null) ?? null,
     move_done_to_bottom: Boolean(row.move_done_to_bottom),
+    work_days: ((row.work_days as number[] | null) ?? DEFAULT_WORK_DAYS).map(Number),
     last_rollover_date: (row.last_rollover_date as string | null) ?? null,
+    last_closed_date: (row.last_closed_date as string | null) ?? null,
   };
 }
 
@@ -204,8 +207,8 @@ export function createSupabaseStore(): PlannerStore {
       return Number(must(await sb.rpc("materialize_recurrences", { p_from: from, p_to: to })) ?? 0);
     },
 
-    async rollover(dryRun) {
-      const data = must(await sb.rpc("rollover_open_tasks", { p_dry_run: dryRun })) as Row;
+    async rollover({ manual, dryRun }) {
+      const data = must(await sb.rpc("rollover_open_tasks", { p_dry_run: dryRun, p_manual: manual })) as Row;
       return {
         moved: Number(data.moved ?? 0),
         destination: data.destination as RolloverResult["destination"],

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { replaceQuery } from "@/lib/browser";
 import { EMPTY_FILTERS } from "@/lib/search";
 import type { SearchFilters, StatusFilter } from "@/lib/types";
 
@@ -27,19 +28,21 @@ function readUrl(): { query: string; filters: SearchFilters } {
   };
 }
 
+const KEYS = ["q", "status", "lists", "subtasks", "recurring", "unscheduled", "from", "to"];
+
+/** Rewrites only the search keys, so other state in the URL (e.g. `focus`) survives. */
 function writeUrl(query: string, f: SearchFilters) {
-  const p = new URLSearchParams();
-  if (query.trim()) p.set("q", query.trim());
-  if (f.status !== "all") p.set("status", f.status);
-  if (f.listIds.length) p.set("lists", f.listIds.join(","));
-  if (f.hasSubtasks) p.set("subtasks", "1");
-  if (f.recurringOnly) p.set("recurring", "1");
-  if (f.unscheduled) p.set("unscheduled", "1");
-  if (f.from) p.set("from", f.from);
-  if (f.to) p.set("to", f.to);
-  const search = p.toString();
-  const url = `${window.location.pathname}${search ? `?${search}` : ""}`;
-  if (url !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(null, "", url);
+  replaceQuery((p) => {
+    KEYS.forEach((key) => p.delete(key));
+    if (query.trim()) p.set("q", query.trim());
+    if (f.status !== "all") p.set("status", f.status);
+    if (f.listIds.length) p.set("lists", f.listIds.join(","));
+    if (f.hasSubtasks) p.set("subtasks", "1");
+    if (f.recurringOnly) p.set("recurring", "1");
+    if (f.unscheduled) p.set("unscheduled", "1");
+    if (f.from) p.set("from", f.from);
+    if (f.to) p.set("to", f.to);
+  });
 }
 
 /** Search query + filters, mirrored into the URL query string. */

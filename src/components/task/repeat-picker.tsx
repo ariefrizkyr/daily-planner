@@ -7,6 +7,7 @@ import {
   buildRule,
   defaultRepeat,
   describeRepeat,
+  describeWeekdays,
   occurrencesBetween,
   parseRule,
   type RepeatConfig,
@@ -19,13 +20,15 @@ interface RepeatPickerProps {
   recurrence: Recurrence | null;
   /** First occurrence if a new rule is created (the task's date or today). */
   anchorDate: ISODate;
+  /** The user's work days, copied into the rule when "Work days" is picked. */
+  workDays: number[];
   onApply: (config: RepeatConfig) => Promise<void>;
 }
 
 const KINDS: { value: RepeatKind; label: string }[] = [
   { value: "none", label: "Does not repeat" },
   { value: "daily", label: "Daily" },
-  { value: "weekdays", label: "Weekdays (Mon–Fri)" },
+  { value: "workdays", label: "Work days" },
   { value: "weekly", label: "Weekly" },
   { value: "monthly", label: "Monthly (same day)" },
   { value: "custom", label: "Custom…" },
@@ -35,16 +38,17 @@ const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
 const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const field = "h-10 rounded-xl border border-line bg-bg px-2.5 text-base text-ink focus:border-accent focus:outline-none md:text-sm";
 
-export function RepeatPicker({ recurrence, anchorDate, onApply }: RepeatPickerProps) {
+export function RepeatPicker({ recurrence, anchorDate, workDays, onApply }: RepeatPickerProps) {
   const initial = useMemo(
-    () => (recurrence ? parseRule({ ...recurrence, dtstart: anchorDate }) : defaultRepeat(anchorDate)),
-    [recurrence, anchorDate],
+    () => (recurrence ? parseRule({ ...recurrence, dtstart: anchorDate }, workDays) : defaultRepeat(anchorDate)),
+    [recurrence, anchorDate, workDays],
   );
   const [config, setConfig] = useState<RepeatConfig>(initial);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<RepeatConfig>) => setConfig((c) => ({ ...c, ...patch }));
   const dirty = JSON.stringify(config) !== JSON.stringify(initial);
   const showWeekdays = config.kind === "weekly" || (config.kind === "custom" && config.unit === "week");
+  const onWorkDays = config.weekdays.join() === workDays.join();
 
   const preview = useMemo(() => {
     const rrule = buildRule(config, anchorDate);
@@ -59,12 +63,15 @@ export function RepeatPicker({ recurrence, anchorDate, onApply }: RepeatPickerPr
         <span className="w-16 shrink-0">Repeat</span>
         <select
           value={config.kind}
-          onChange={(e) => set({ kind: e.target.value as RepeatKind })}
+          onChange={(e) => {
+            const kind = e.target.value as RepeatKind;
+            set(kind === "workdays" ? { kind, weekdays: workDays } : { kind });
+          }}
           className={`${field} min-w-0 flex-1`}
         >
           {KINDS.map((k) => (
             <option key={k.value} value={k.value}>
-              {k.label}
+              {k.value === "workdays" ? `${k.label} (${describeWeekdays(workDays)})` : k.label}
             </option>
           ))}
         </select>
@@ -96,7 +103,7 @@ export function RepeatPicker({ recurrence, anchorDate, onApply }: RepeatPickerPr
       )}
 
       {showWeekdays && (
-        <div role="group" aria-label="Weekdays" className="flex gap-1 pl-[6.5rem]">
+        <div role="group" aria-label="Weekdays" className="flex flex-wrap items-center gap-1 pl-[6.5rem]">
           {WEEKDAYS.map((label, i) => {
             const day = i + 1;
             const on = config.weekdays.includes(day);
@@ -123,6 +130,16 @@ export function RepeatPicker({ recurrence, anchorDate, onApply }: RepeatPickerPr
               </button>
             );
           })}
+          <button
+            type="button"
+            aria-pressed={onWorkDays}
+            onClick={() => set({ weekdays: workDays })}
+            className={`ml-1 h-9 rounded-full px-3 text-xs pointer-coarse:h-11 ${
+              onWorkDays ? "bg-accent-soft text-ink" : "text-ink-muted hover:bg-panel hover:text-ink"
+            }`}
+          >
+            Work days
+          </button>
         </div>
       )}
 

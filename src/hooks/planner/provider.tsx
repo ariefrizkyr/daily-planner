@@ -40,8 +40,8 @@ export function PlannerProvider({ children, fallback }: { children: ReactNode; f
   const state = useSyncExternalStore(container.subscribe, container.get, () => initialState);
   const [actions, setActions] = useState<PlannerActions | null>(null);
 
-  // Initial load: settings (timezone on first login), auto rollover, recurring
-  // instances for the window, then lists/tasks.
+  // Initial load: settings (timezone on first login), auto rollover (when on),
+  // recurring instances for the window, then lists/tasks.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -49,7 +49,7 @@ export function PlannerProvider({ children, fallback }: { children: ReactNode; f
         const store = await loadStore();
         let settings = await store.getSettings();
         if (!settings.timezone) settings = await store.updateSettings({ timezone: browserTimeZone() });
-        if (settings.rollover_mode === "auto") await store.rollover(false);
+        if (settings.auto_rollover) await store.rollover({ manual: false, dryRun: false });
         const today = plannerToday(settings.timezone, settings.rollover_time);
         const range = { from: addDays(today, -INITIAL_SPAN), to: addDays(today, INITIAL_SPAN) };
         await store.materialize(today, range.to);

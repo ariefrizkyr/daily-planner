@@ -1,4 +1,4 @@
-import { addDays } from "./dates";
+import { addDays, nextWorkingDay } from "./dates";
 import { positionAfterLast } from "./position";
 import type { ISODate, RolloverResult, Task, TaskPatch, UserSettings } from "./types";
 
@@ -93,34 +93,68 @@ export function isMissedOccurrence(task: Task, today: ISODate): boolean {
   return task.recurrence_id !== null && !task.done && task.scheduled_date !== null && task.scheduled_date < today;
 }
 
+/** Sorted, unique ISO weekdays; mirrors the `work_days` trigger and check constraint. */
+export function normalizeWorkDays(days: number[]): number[] {
+  const unique = [...new Set(days)].sort((a, b) => a - b);
+  if (!unique.length || unique.some((d) => !Number.isInteger(d) || d < 1 || d > 7)) {
+    throw new Error("Pick at least one work day");
+  }
+  return unique;
+}
+
+/** Where open tasks of `closingDay` go; null means Brain Dump. */
+export function rolloverTarget(
+  settings: Pick<UserSettings, "rollover_destination" | "work_days">,
+  closingDay: ISODate,
+): ISODate | null {
+  switch (settings.rollover_destination) {
+    case "brain_dump":
+      return null;
+    case "next_working_day":
+      return nextWorkingDay(closingDay, settings.work_days);
+    case "next_day":
+      return addDays(closingDay, 1);
+  }
+}
+
 export interface RolloverPlan {
   result: RolloverResult;
   patches: { id: string; patch: TaskPatch }[];
-  today: ISODate;
+  settingsPatch: Partial<UserSettings>;
 }
 
-/** Same semantics as the SQL function `rollover_open_tasks`. */
+/**
+ * Same semantics as the SQL function `rollover_open_tasks`. Manual ("Close
+ * day") closes today; automatic closes the ended days not closed by hand, at
+ * most once per planner day and only when `auto_rollover` is on.
+ */
 export function planRollover(
   tasks: Task[],
   settings: UserSettings,
   today: ISODate,
   defaultListId: string,
+  manual: boolean,
 ): RolloverPlan {
-  const manual = settings.rollover_mode === "manual";
-  const cutoff = manual ? today : addDays(today, -1);
-  const toBrainDump = settings.rollover_destination === "brain_dump";
-  const target = toBrainDump ? null : manual ? addDays(today, 1) : today;
-  const alreadyRan = !manual && settings.last_rollover_date === today;
+  const closing = manual ? today : addDays(today, -1);
+  const closedUntil = manual ? null : settings.last_closed_date;
+  const target = rolloverTarget(settings, closing);
+  const runs =
+    manual ||
+    (settings.auto_rollover && (settings.last_rollover_date === null || settings.last_rollover_date < today));
 
-  const candidates = alreadyRan
-    ? []
-    : tasks.filter(
-        (t) => !t.done && t.recurrence_id === null && t.scheduled_date !== null && t.scheduled_date <= cutoff,
-      );
+  const candidates = runs
+    ? tasks.filter(
+        (t) =>
+          !t.done &&
+          t.recurrence_id === null &&
+          t.scheduled_date !== null &&
+          t.scheduled_date <= closing &&
+          (closedUntil === null || t.scheduled_date > closedUntil),
+      )
+    : [];
 
   const fromDates = [...new Set(candidates.map((t) => t.scheduled_date as ISODate))].sort();
   return {
-    today,
     result: {
       moved: candidates.length,
       destination: settings.rollover_destination,
@@ -131,9 +165,10 @@ export function planRollover(
       id: t.id,
       patch: {
         scheduled_date: target,
-        list_id: toBrainDump ? defaultListId : null,
+        list_id: target === null ? defaultListId : null,
         rolled_over_count: t.rolled_over_count + 1,
       },
     })),
+    settingsPatch: !runs ? {} : manual ? { last_closed_date: today } : { last_rollover_date: today },
   };
 }

@@ -6,9 +6,11 @@ import { PlannerProvider, usePlannerState } from "@/hooks/planner/provider";
 import { useIsMobile } from "@/hooks/use-media-query";
 import type { PlannerUser } from "@/lib/types";
 import { DaysBoard } from "./days-board";
+import { FocusView } from "./focus-view";
 import { ListPanel } from "./list-panel";
 import { DateStrip, MobileTabBar } from "./mobile-nav";
 import { PlannerDnd } from "./planner-dnd";
+import { QuickDumpDialog } from "./quick-dump-dialog";
 import { SettingsDialog } from "./settings-dialog";
 import { TopBar } from "./top-bar";
 import { useView, ViewProvider } from "./view-context";
@@ -25,7 +27,7 @@ export function PlannerApp({ user }: { user: PlannerUser }) {
 
 function PlannerShell({ user }: { user: PlannerUser }) {
   const isMobile = useIsMobile();
-  const { mobileTab, sidebarOpen } = useView();
+  const { mobileTab, sidebarOpen, focusMode } = useView();
   const showLists = isMobile ? mobileTab === "lists" : sidebarOpen;
   const showDays = !isMobile || mobileTab === "days";
 
@@ -33,19 +35,24 @@ function PlannerShell({ user }: { user: PlannerUser }) {
     <div className="flex h-dvh w-full flex-col overflow-hidden">
       <TopBar user={user} />
       <PlannerDnd>
-        <div className="flex min-h-0 flex-1">
-          <div className={showLists ? "flex min-h-0 w-full md:w-auto" : "hidden"}>
-            <ListPanel />
+        {focusMode ? (
+          <FocusView />
+        ) : (
+          <div className="flex min-h-0 flex-1">
+            <div className={showLists ? "flex min-h-0 w-full md:w-auto" : "hidden"}>
+              <ListPanel />
+            </div>
+            <main className={showDays ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}>
+              {isMobile && <DateStrip />}
+              <DaysBoard />
+            </main>
           </div>
-          <main className={showDays ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}>
-            {isMobile && <DateStrip />}
-            <DaysBoard />
-          </main>
-        </div>
+        )}
       </PlannerDnd>
-      {isMobile && <MobileTabBar />}
+      {isMobile && !focusMode && <MobileTabBar />}
       <TaskDetails />
       <SettingsDialog />
+      <QuickDumpDialog />
       <Toaster />
     </div>
   );

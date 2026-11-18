@@ -35,6 +35,18 @@ export function isoWeekday(date: ISODate): number {
   return day === 0 ? 7 : day;
 }
 
+/**
+ * First day strictly after `date` whose ISO weekday is a work day (the next
+ * day if there are none). Mirrors the SQL in `rollover_open_tasks`.
+ */
+export function nextWorkingDay(date: ISODate, workDays: number[]): ISODate {
+  for (let i = 1; i <= 7; i++) {
+    const next = addDays(date, i);
+    if (workDays.includes(isoWeekday(next))) return next;
+  }
+  return addDays(date, 1);
+}
+
 export function dayOfMonth(date: ISODate): number {
   return toUtc(date).getUTCDate();
 }

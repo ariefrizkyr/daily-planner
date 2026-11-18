@@ -7,10 +7,12 @@ import { IconButton } from "@/components/ui/icon-button";
 import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { browserTimeZone } from "@/lib/dates";
-import type { RolloverDestination, RolloverMode } from "@/lib/types";
+import type { RolloverDestination } from "@/lib/types";
 import { useView } from "./view-context";
+import { WorkDaysField } from "./work-days-field";
 
 const field = "h-10 rounded-xl border border-line bg-bg px-2.5 text-base text-ink focus:border-accent focus:outline-none md:text-sm pointer-coarse:h-11";
+const checkbox = "h-5 w-5 accent-[var(--accent)]";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -66,29 +68,14 @@ function SettingsPanel() {
         </div>
         <div className="flex flex-col gap-6 overflow-y-auto px-5 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           <section className="flex flex-col gap-4">
-            <h3 className="text-xs font-medium uppercase tracking-wide text-ink-faint">Daily rollover</h3>
-            <Row label="Rollover" hint="Manual adds a “Close day” button to today.">
-              <select
-                aria-label="Rollover mode"
-                value={settings.rollover_mode}
-                onChange={(e) => updateSettings({ rollover_mode: e.target.value as RolloverMode })}
-                className={field}
-              >
-                <option value="manual">Manual (Close day)</option>
-                <option value="auto">Automatic</option>
-              </select>
-            </Row>
-            <Row label="Move open tasks to">
-              <select
-                aria-label="Rollover destination"
-                value={settings.rollover_destination}
-                onChange={(e) => updateSettings({ rollover_destination: e.target.value as RolloverDestination })}
-                className={field}
-              >
-                <option value="next_day">The next day</option>
-                <option value="brain_dump">Brain Dump</option>
-              </select>
-            </Row>
+            <h3 className="text-xs font-medium uppercase tracking-wide text-ink-faint">Days</h3>
+            <div className="flex flex-col gap-2">
+              <div>
+                <p className="text-[15px] text-ink">Work days</p>
+                <p className="text-xs text-ink-muted">Used by “Work days” repeats and “Next working day”.</p>
+              </div>
+              <WorkDaysField value={settings.work_days} onChange={(work_days) => updateSettings({ work_days })} />
+            </div>
             <Row label="Day ends at" hint="Night owl? Use e.g. 04:00 so late tasks still count as today.">
               <input
                 type="time"
@@ -115,6 +102,31 @@ function SettingsPanel() {
           </section>
 
           <section className="flex flex-col gap-4">
+            <h3 className="text-xs font-medium uppercase tracking-wide text-ink-faint">Rollover</h3>
+            <Row label="Auto rollover" hint="Moves open tasks of ended days when you open the planner. “Close day” always works.">
+              <input
+                type="checkbox"
+                aria-label="Auto rollover"
+                checked={settings.auto_rollover}
+                onChange={(e) => updateSettings({ auto_rollover: e.target.checked })}
+                className={checkbox}
+              />
+            </Row>
+            <Row label="Move open tasks to">
+              <select
+                aria-label="Move open tasks to"
+                value={settings.rollover_destination}
+                onChange={(e) => updateSettings({ rollover_destination: e.target.value as RolloverDestination })}
+                className={field}
+              >
+                <option value="next_day">Next day</option>
+                <option value="next_working_day">Next working day</option>
+                <option value="brain_dump">Brain Dump</option>
+              </select>
+            </Row>
+          </section>
+
+          <section className="flex flex-col gap-4">
             <h3 className="text-xs font-medium uppercase tracking-wide text-ink-faint">Display</h3>
             <Row label="Move done tasks to the bottom" hint="Off keeps completed tasks where they were.">
               <input
@@ -122,7 +134,7 @@ function SettingsPanel() {
                 aria-label="Move done tasks to the bottom"
                 checked={settings.move_done_to_bottom}
                 onChange={(e) => updateSettings({ move_done_to_bottom: e.target.checked })}
-                className="h-5 w-5 accent-[var(--accent)]"
+                className={checkbox}
               />
             </Row>
             <div className="flex flex-col gap-2">

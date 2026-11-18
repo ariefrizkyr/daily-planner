@@ -6,6 +6,7 @@ import { Popover } from "@/components/ui/popover";
 import { ListLabel } from "@/components/planner/list-label";
 import { useView } from "@/components/planner/view-context";
 import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
+import { isTyping } from "@/lib/browser";
 import { relativeDayLabel } from "@/lib/dates";
 import { hasActiveFilters, snippetFor } from "@/lib/search";
 import type { SearchFilters, SearchHit } from "@/lib/types";
@@ -15,11 +16,6 @@ interface SearchBarProps {
   filters: SearchFilters;
   onQueryChange: (query: string) => void;
   compact?: boolean;
-}
-
-function isTyping(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  return Boolean(el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)));
 }
 
 export function SearchBar({ query, filters, onQueryChange, compact = false }: SearchBarProps) {

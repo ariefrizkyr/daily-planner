@@ -7,7 +7,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { usePlanner, usePlannerState, useTask } from "@/hooks/planner/provider";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { isMissedOccurrence } from "@/lib/rules";
-import type { Task } from "@/lib/types";
+import { DEFAULT_WORK_DAYS, type Task } from "@/lib/types";
 import { DeleteSection } from "./delete-section";
 import { NotesEditor } from "./notes-editor";
 import { RepeatPicker } from "./repeat-picker";
@@ -28,7 +28,7 @@ export function TaskDetails() {
 
 function DetailsDialog({ task }: { task: Task }) {
   const { openTask, toggleDone, updateTask, updateNotes, setRepeat, applyToFuture, deleteTask, moveTo } = usePlanner();
-  const { recurrences, lists, today } = usePlannerState();
+  const { recurrences, lists, today, settings } = usePlannerState();
   const panelRef = useRef<HTMLDivElement>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [scopePrompt, setScopePrompt] = useState(false);
@@ -136,6 +136,7 @@ function DetailsDialog({ task }: { task: Task }) {
                 key={recurrence ? `${recurrence.id}:${recurrence.rrule}:${recurrence.until}` : "none"}
                 recurrence={recurrence}
                 anchorDate={task.scheduled_date ?? today}
+                workDays={settings?.work_days ?? DEFAULT_WORK_DAYS}
                 onApply={(config) => setRepeat(task.id, config)}
               />
             )}

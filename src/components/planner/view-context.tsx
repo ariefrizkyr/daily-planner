@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, use, useCallback, useMemo, useState, type ReactNode } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
+import { replaceQuery } from "@/lib/browser";
 import type { ISODate } from "@/lib/types";
 
 export type MobileTab = "lists" | "days";
@@ -19,6 +20,11 @@ interface ViewContextValue {
   toggleSidebar: () => void;
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
+  /** Today-only, single-column view. Persisted (localStorage) and mirrored as `?focus=1`. */
+  focusMode: boolean;
+  setFocusMode: (on: boolean) => void;
+  quickDumpOpen: boolean;
+  setQuickDumpOpen: (open: boolean) => void;
   /** Left-most (desktop) or current (mobile) day column. */
   visibleDate: ISODate | null;
   setVisibleDate: (date: ISODate) => void;
@@ -30,6 +36,29 @@ interface ViewContextValue {
 
 const ViewContext = createContext<ViewContextValue | null>(null);
 
+const FOCUS_KEY = "daily-planner:focus";
+
+/** The URL wins (shared links, refresh); otherwise the last choice on this device. */
+function readFocusMode(): boolean {
+  if (typeof window === "undefined") return false;
+  if (new URLSearchParams(window.location.search).get("focus") === "1") return true;
+  try {
+    return window.localStorage.getItem(FOCUS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeFocusMode(on: boolean) {
+  try {
+    if (on) window.localStorage.setItem(FOCUS_KEY, "1");
+    else window.localStorage.removeItem(FOCUS_KEY);
+  } catch {
+    // Storage unavailable: the URL still carries it.
+  }
+  replaceQuery((p) => (on ? p.set("focus", "1") : p.delete("focus")));
+}
+
 /** UI-only state shared by the top bar, board, list panel and mobile tabs. */
 export function ViewProvider({ children }: { children: ReactNode }) {
   const { revealDate } = usePlanner();
@@ -37,11 +66,15 @@ export function ViewProvider({ children }: { children: ReactNode }) {
   const [mobileTab, setMobileTab] = useState<MobileTab>("days");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [focusMode, setFocusModeState] = useState(readFocusMode);
+  const [quickDumpOpen, setQuickDumpOpen] = useState(false);
   const [visibleDate, setVisibleDate] = useState<ISODate | null>(null);
   const [isDragging, setDragging] = useState(false);
   const [scrollTarget, setScrollTarget] = useState<ScrollTarget | null>(
     today ? { date: today, smooth: false, nonce: 0 } : null,
   );
+
+  useEffect(() => writeFocusMode(focusMode), [focusMode]);
 
   const scrollToDate = useCallback(
     (date: ISODate, smooth = true) => {
@@ -49,6 +82,17 @@ export function ViewProvider({ children }: { children: ReactNode }) {
       void revealDate(date);
     },
     [revealDate],
+  );
+
+  // Leaving focus lands on today's column, where the user just was.
+  const setFocusMode = useCallback(
+    (on: boolean) => {
+      setFocusModeState(on);
+      if (on || !today) return;
+      setMobileTab("days");
+      scrollToDate(today, false);
+    },
+    [today, scrollToDate],
   );
 
   const value = useMemo(
@@ -59,6 +103,10 @@ export function ViewProvider({ children }: { children: ReactNode }) {
       toggleSidebar: () => setSidebarOpen((open) => !open),
       settingsOpen,
       setSettingsOpen,
+      focusMode,
+      setFocusMode,
+      quickDumpOpen,
+      setQuickDumpOpen,
       visibleDate,
       setVisibleDate,
       scrollTarget,
@@ -66,7 +114,18 @@ export function ViewProvider({ children }: { children: ReactNode }) {
       isDragging,
       setDragging,
     }),
-    [mobileTab, sidebarOpen, settingsOpen, visibleDate, scrollTarget, scrollToDate, isDragging],
+    [
+      mobileTab,
+      sidebarOpen,
+      settingsOpen,
+      focusMode,
+      setFocusMode,
+      quickDumpOpen,
+      visibleDate,
+      scrollTarget,
+      scrollToDate,
+      isDragging,
+    ],
   );
 
   return <ViewContext value={value}>{children}</ViewContext>;

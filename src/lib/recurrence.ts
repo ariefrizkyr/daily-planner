@@ -2,7 +2,7 @@ import { RRule } from "rrule";
 import { dayOfMonth, isoToUtcDate, isoWeekday, utcDateToIso } from "./dates";
 import type { ISODate, Recurrence } from "./types";
 
-export type RepeatKind = "none" | "daily" | "weekdays" | "weekly" | "monthly" | "custom";
+export type RepeatKind = "none" | "daily" | "workdays" | "weekly" | "monthly" | "custom";
 export type RepeatUnit = "day" | "week" | "month";
 
 export interface RepeatConfig {
@@ -10,13 +10,12 @@ export interface RepeatConfig {
   /** Every N units (custom only; presets use 1). */
   interval: number;
   unit: RepeatUnit;
-  /** ISO weekdays (Mon = 1) for weekly rules. */
+  /** ISO weekdays (Mon = 1) for weekly rules; the user's work days for "workdays". */
   weekdays: number[];
   until: ISODate | null;
 }
 
 const WEEKDAY_CODES = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
-const WORK_WEEK = [1, 2, 3, 4, 5];
 
 export function defaultRepeat(dtstart: ISODate): RepeatConfig {
   return { kind: "none", interval: 1, unit: "day", weekdays: [isoWeekday(dtstart)], until: null };
@@ -35,8 +34,9 @@ export function buildRule(config: RepeatConfig, dtstart: ISODate): string | null
       return null;
     case "daily":
       return "FREQ=DAILY;INTERVAL=1";
-    case "weekdays":
-      return `FREQ=WEEKLY;INTERVAL=1;${byDay(WORK_WEEK)}`;
+    // Work days are expanded into BYDAY when the rule is saved, so changing
+    // the setting later never rewrites existing series.
+    case "workdays":
     case "weekly":
       return `FREQ=WEEKLY;INTERVAL=1;${byDay(config.weekdays)}`;
     case "monthly":
@@ -57,7 +57,8 @@ function ruleParts(rule: string): Record<string, string> {
   );
 }
 
-export function parseRule(rec: Pick<Recurrence, "rrule" | "dtstart" | "until">): RepeatConfig {
+/** Weekly rules on exactly the user's current work days read back as "Work days". */
+export function parseRule(rec: Pick<Recurrence, "rrule" | "dtstart" | "until">, workDays: number[]): RepeatConfig {
   const parts = ruleParts(rec.rrule);
   const interval = Number(parts.INTERVAL ?? 1) || 1;
   const weekdays = (parts.BYDAY ?? "")
@@ -70,8 +71,8 @@ export function parseRule(rec: Pick<Recurrence, "rrule" | "dtstart" | "until">):
   if (parts.FREQ === "DAILY") return { ...base, kind: interval === 1 ? "daily" : "custom", unit: "day" };
   if (parts.FREQ === "MONTHLY") return { ...base, kind: interval === 1 ? "monthly" : "custom", unit: "month" };
   if (interval !== 1) return { ...base, kind: "custom", unit: "week" };
-  const isWorkWeek = weekdays.length === 5 && WORK_WEEK.every((d) => weekdays.includes(d));
-  return { ...base, kind: isWorkWeek ? "weekdays" : "weekly", unit: "week" };
+  const isWorkWeek = weekdays.length === workDays.length && workDays.every((d) => weekdays.includes(d));
+  return { ...base, kind: isWorkWeek ? "workdays" : "weekly", unit: "week" };
 }
 
 /** Occurrence dates inside [from, to] (inclusive), honouring until and exdates. */
@@ -92,17 +93,31 @@ export function occurrencesBetween(
     .filter((d) => !skip.has(d));
 }
 
-const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+export const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** "Mon–Fri", "Mon, Wed–Fri": runs of three or more days become a range. */
+export function describeWeekdays(days: number[]): string {
+  const sorted = [...new Set(days)].sort((a, b) => a - b);
+  const parts: string[] = [];
+  for (let i = 0; i < sorted.length; ) {
+    let j = i;
+    while (sorted[j + 1] === sorted[j] + 1) j++;
+    const names = sorted.slice(i, j + 1).map((d) => WEEKDAY_NAMES[d - 1]);
+    parts.push(...(names.length >= 3 ? [`${names[0]}–${names[names.length - 1]}`] : names));
+    i = j + 1;
+  }
+  return parts.join(", ");
+}
 
 export function describeRepeat(config: RepeatConfig): string {
-  const days = config.weekdays.map((d) => WEEKDAY_NAMES[d - 1]).join(", ");
+  const days = describeWeekdays(config.weekdays);
   switch (config.kind) {
     case "none":
       return "Does not repeat";
     case "daily":
       return "Every day";
-    case "weekdays":
-      return "Every weekday";
+    case "workdays":
+      return `Every work day (${days})`;
     case "weekly":
       return `Weekly on ${days}`;
     case "monthly":

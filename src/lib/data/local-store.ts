@@ -1,6 +1,6 @@
 import { browserTimeZone, plannerToday } from "../dates";
 import { occurrencesBetween } from "../recurrence";
-import { completionPatch, detachesOccurrence, hasValidPlacement, planRollover } from "../rules";
+import { completionPatch, detachesOccurrence, hasValidPlacement, normalizeWorkDays, planRollover } from "../rules";
 import { matchesSearch, toSearchHit } from "../search";
 import type { Recurrence, Subtask, Task, TaskPatch } from "../types";
 import { createSeed, type LocalData } from "./seed";
@@ -9,8 +9,8 @@ import type { PlannerStore } from "./store";
 // Demo-mode store: in-memory, persisted to localStorage, seeded with sample
 // data. Applies the same rules as the SQL triggers, constraints and RPCs.
 
-// v2: scheduled tasks have no list (older demo data is reseeded).
-const STORAGE_KEY = "daily-planner:demo:v2";
+// v3: work days, auto rollover toggle (older demo data is reseeded).
+const STORAGE_KEY = "daily-planner:demo:v3";
 
 function assertPlacement(task: Pick<Task, "scheduled_date" | "list_id">) {
   if (!hasValidPlacement(task)) throw new Error("A task is either scheduled or in a list");
@@ -82,7 +82,8 @@ export function createLocalStore(): PlannerStore {
       return clone(data.settings);
     },
     async updateSettings(patch) {
-      Object.assign(data.settings, patch);
+      const work = patch.work_days ? { work_days: normalizeWorkDays(patch.work_days) } : {};
+      Object.assign(data.settings, patch, work);
       save();
       return clone(data.settings);
     },
@@ -241,11 +242,11 @@ export function createLocalStore(): PlannerStore {
       return created;
     },
 
-    async rollover(dryRun) {
-      const plan = planRollover(data.tasks, data.settings, today(), defaultList().id);
+    async rollover({ manual, dryRun }) {
+      const plan = planRollover(data.tasks, data.settings, today(), defaultList().id, manual);
       if (!dryRun) {
         plan.patches.forEach(({ id, patch }) => applyTaskPatch(findTask(id), patch));
-        data.settings.last_rollover_date = plan.today;
+        Object.assign(data.settings, plan.settingsPatch);
         save();
       }
       return plan.result;

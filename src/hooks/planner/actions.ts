@@ -162,6 +162,12 @@ export function createActions({ store, dispatch, get }: Deps) {
     }
   }
 
+  /** Mirrors a settings change the server already made (rollover bookkeeping). */
+  function patchSettingsLocally(patch: Partial<UserSettings>) {
+    const settings = get().settings;
+    if (settings) dispatch({ type: "settingsSet", settings: { ...settings, ...patch } });
+  }
+
   async function syncRecurrences() {
     const recurrences = await store.listRecurrences();
     recurrences.forEach((recurrence) => dispatch({ type: "recurrenceUpserted", recurrence }));
@@ -193,9 +199,10 @@ export function createActions({ store, dispatch, get }: Deps) {
       await reloadTasks();
     },
 
-    async createTask(target: ContainerTarget, title: string) {
+    /** Appends a task to a day or list; resolves to the saved task, or null on failure. */
+    async createTask(target: ContainerTarget, title: string): Promise<Task | null> {
       const trimmed = title.trim();
-      if (!trimmed) return;
+      if (!trimmed) return null;
       const input = {
         list_id: target.kind === "list" ? target.listId : null,
         title: trimmed,
@@ -218,9 +225,11 @@ export function createActions({ store, dispatch, get }: Deps) {
       try {
         const saved = await store.createTask(input);
         dispatch({ type: "taskReplaced", tempId: optimistic.id, task: saved });
+        return saved;
       } catch (err) {
         dispatch({ type: "tasksRemoved", ids: [optimistic.id] });
         notify(errorMessage(err, "Couldn't add the task"));
+        return null;
       }
     },
 
@@ -426,23 +435,27 @@ export function createActions({ store, dispatch, get }: Deps) {
       }
     },
 
-    previewRollover(): Promise<RolloverResult> {
-      return store.rollover(true);
+    /** Dry run of "Close day": what would move, and where. */
+    previewCloseDay(): Promise<RolloverResult> {
+      return store.rollover({ manual: true, dryRun: true });
     },
 
-    async runRollover(): Promise<RolloverResult | null> {
+    /** "Close day": moves today's (and earlier) open tasks and marks today as closed. */
+    async closeDay(): Promise<RolloverResult | null> {
       try {
-        const result = await store.rollover(false);
+        const closed = today();
+        const result = await store.rollover({ manual: true, dryRun: false });
         if (result.moved > 0) {
           await reloadTasks();
-          const where = result.to_date ? formatDay(result.to_date, "EEE MMM d") : "Brain Dump";
+          const where = result.to_date ? formatDay(result.to_date, "EEE d MMM") : "Brain Dump";
           notify(`Moved ${result.moved} open ${result.moved === 1 ? "task" : "tasks"} to ${where}`);
+        } else {
+          notify("Day closed");
         }
-        const settings = get().settings;
-        if (settings) dispatch({ type: "settingsSet", settings: { ...settings, last_rollover_date: today() } });
+        patchSettingsLocally({ last_closed_date: closed });
         return result;
       } catch (err) {
-        notify(errorMessage(err, "Couldn't roll over tasks"));
+        notify(errorMessage(err, "Couldn't close the day"));
         return null;
       }
     },
@@ -531,10 +544,14 @@ export function createActions({ store, dispatch, get }: Deps) {
       return store.signOut();
     },
 
+    /** Closes ended days on load/focus when auto rollover is on; at most once per planner day. */
     async autoRollover() {
-      if (get().settings?.rollover_mode !== "auto") return;
+      const settings = get().settings;
+      const day = get().today;
+      if (!settings?.auto_rollover || !day || (settings.last_rollover_date ?? "") >= day) return;
       try {
-        const result = await store.rollover(false);
+        const result = await store.rollover({ manual: false, dryRun: false });
+        patchSettingsLocally({ last_rollover_date: day });
         if (result.moved > 0) {
           await reloadTasks();
           notify(`Rolled over ${result.moved} open ${result.moved === 1 ? "task" : "tasks"}`);
