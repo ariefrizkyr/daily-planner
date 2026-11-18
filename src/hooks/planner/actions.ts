@@ -43,6 +43,16 @@ const RANGE_STEP = 14;
 const FAR_JUMP = 60;
 const QUOTE_MAX = 28;
 let tempCounter = 0;
+/** Position for a new subtask: just after `afterPosition`, falling back to the end. */
+function subtaskPosition(subtasks: Subtask[], afterPosition?: number): number {
+  const sorted = subtasks.map((s) => s.position).sort((a, b) => a - b);
+  if (afterPosition !== undefined) {
+    const between = positionBetween(afterPosition, sorted.find((p) => p > afterPosition));
+    if (between !== null) return between;
+  }
+  return positionAfterLast(sorted);
+}
+
 const tempId = () => `tmp-${++tempCounter}`;
 export const isTempId = (id: string) => id.startsWith("tmp-");
 
@@ -605,24 +615,27 @@ export function createActions({ store, dispatch, get }: Deps) {
       );
     },
 
-    async addSubtask(taskId: string, title: string) {
+    /** Adds a subtask at the end, or right after `afterPosition` when given. Returns the position it got. */
+    async addSubtask(taskId: string, title: string, afterPosition?: number): Promise<number | undefined> {
       const current = task(taskId);
       const trimmed = title.trim();
-      if (!current || !trimmed || isTempId(taskId)) return;
+      if (!current || !trimmed || isTempId(taskId)) return undefined;
       const draft: Subtask = {
         id: tempId(),
         task_id: taskId,
         title: trimmed,
         done: false,
-        position: positionAfterLast(current.subtasks.map((s) => s.position)),
+        position: subtaskPosition(current.subtasks, afterPosition),
       };
-      patchSubtasks(taskId, (subs) => [...subs, draft]);
+      patchSubtasks(taskId, (subs) => [...subs, draft].sort((a, b) => a.position - b.position));
       try {
         const saved = await store.createSubtask({ task_id: taskId, title: trimmed, position: draft.position });
         patchSubtasks(taskId, (subs) => subs.map((s) => (s.id === draft.id ? saved : s)));
+        return draft.position;
       } catch (err) {
         patchSubtasks(taskId, (subs) => subs.filter((s) => s.id !== draft.id));
         notify(errorMessage(err, "Couldn't add the subtask"));
+        return undefined;
       }
     },
 

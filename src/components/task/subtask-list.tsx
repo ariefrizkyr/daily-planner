@@ -29,7 +29,10 @@ import { PromoteMenu } from "./promote-menu";
 const restrictToVerticalAxis: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
 function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
-  const { updateSubtask, toggleSubtask, deleteSubtask } = usePlanner();
+  const { updateSubtask, toggleSubtask, deleteSubtask, addSubtask } = usePlanner();
+  // Enter opens a draft row below; `cursor` is the position the next one goes after.
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [next, setNext] = useState("");
   const [draft, setDraft] = useState(subtask.title);
   const [synced, setSynced] = useState(subtask.title);
   const [focused, setFocused] = useState(false);
@@ -52,7 +55,7 @@ function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={`group flex items-center gap-2 rounded-xl px-1 py-1 ${isDragging ? "bg-card-hover shadow-soft" : ""}`}
+      className={`group flex flex-wrap items-center gap-2 rounded-xl px-1 py-1 ${isDragging ? "bg-card-hover shadow-soft" : ""}`}
     >
       <button
         ref={setActivatorNodeRef}
@@ -82,7 +85,12 @@ function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
           setFocused(false);
           commit();
         }}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          commit();
+          setCursor(subtask.position);
+        }}
         className={`field-ring field-ring-quiet h-9 min-w-0 flex-1 rounded-xl bg-transparent px-2 text-base md:text-[15px] ${
           subtask.done ? "text-done-ink" : "text-ink"
         }`}
@@ -96,6 +104,39 @@ function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
       >
         <X size={14} aria-hidden />
       </button>
+      {cursor !== null && (
+        <div className="basis-full pl-8">
+          <label className="sr-only" htmlFor={`after-${subtask.id}`}>
+            New subtask below “{subtask.title}”
+          </label>
+          <input
+            id={`after-${subtask.id}`}
+            autoFocus
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+            placeholder="New subtask"
+            enterKeyHint="next"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setCursor(null);
+                setNext("");
+              } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                const title = next.trim();
+                if (!title) return setCursor(null);
+                setNext("");
+                void addSubtask(taskId, title, cursor).then((position) => setCursor(position ?? null));
+              }
+            }}
+            onBlur={() => {
+              setCursor(null);
+              setNext("");
+            }}
+            className="field-ring field-ring-quiet h-9 w-full rounded-xl bg-transparent px-2 text-base md:text-[15px]"
+          />
+        </div>
+      )}
     </li>
   );
 }
