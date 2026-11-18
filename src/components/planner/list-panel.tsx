@@ -22,7 +22,7 @@ export function ListPanel() {
       <div className="mb-3">
         <QuickAdd target={{ kind: "list", listId }} label={`Add a task to ${list?.name ?? "list"}`} />
       </div>
-      <div className="-mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-1">
+      <div className="-mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-1">
         <TaskDropList
           containerId={containerId}
           tasks={tasks}
