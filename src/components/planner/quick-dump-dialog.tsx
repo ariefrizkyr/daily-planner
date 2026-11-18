@@ -102,7 +102,7 @@ function QuickDumpPanel() {
             placeholder="What’s on your mind?"
             autoComplete="off"
             enterKeyHint="done"
-            className="h-11 rounded-xl border border-line bg-bg px-3 text-base text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none md:text-[15px]"
+            className="field"
           />
           {missingTitle && (
             <p id={`${titleId}-error`} className="-mt-1 text-xs text-warn-ink">
@@ -117,7 +117,7 @@ function QuickDumpPanel() {
                 setListId(e.target.value);
                 rememberList(e.target.value);
               }}
-              className="h-10 min-w-0 flex-1 rounded-xl border border-line bg-bg px-2.5 text-base text-ink focus:border-accent focus:outline-none md:text-sm pointer-coarse:h-11"
+              className="field min-w-0 flex-1"
             >
               {lists.map((l) => (
                 <option key={l.id} value={l.id}>

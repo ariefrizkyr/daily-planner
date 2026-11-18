@@ -9,8 +9,7 @@ import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
 import { relativeDayLabel } from "@/lib/dates";
 import type { Task } from "@/lib/types";
 
-const field =
-  "h-10 min-w-0 flex-1 rounded-xl border border-line bg-bg px-2.5 text-left text-base text-ink focus:border-accent focus:outline-none md:text-sm pointer-coarse:h-11";
+const field = "field min-w-0 flex-1 text-left";
 
 /**
  * List and date rows of the task details. Only unscheduled tasks belong to a

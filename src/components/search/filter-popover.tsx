@@ -109,7 +109,7 @@ export function FilterPopover({ filters, onChange, compact = false }: FilterPopo
                   type="date"
                   value={filters.from ?? ""}
                   onChange={(e) => set({ from: e.target.value || null })}
-                  className="h-10 rounded-xl border border-line bg-bg px-2 text-base text-ink md:text-sm"
+                  className="field"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -118,7 +118,7 @@ export function FilterPopover({ filters, onChange, compact = false }: FilterPopo
                   type="date"
                   value={filters.to ?? ""}
                   onChange={(e) => set({ to: e.target.value || null })}
-                  className="h-10 rounded-xl border border-line bg-bg px-2 text-base text-ink md:text-sm"
+                  className="field"
                 />
               </label>
             </div>

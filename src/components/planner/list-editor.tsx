@@ -38,7 +38,7 @@ export function ListEditor({ list, onSave, onCancel, onDelete }: ListEditorProps
           value={emoji}
           onChange={(e) => setEmoji(Array.from(e.target.value).slice(-2).join(""))}
           placeholder="🙂"
-          className="h-11 w-12 rounded-xl border border-line bg-bg text-center text-base focus:border-accent focus:outline-none"
+          className="field w-16 text-center"
         />
         <label className="sr-only" htmlFor="list-name">
           List name
@@ -51,7 +51,7 @@ export function ListEditor({ list, onSave, onCancel, onDelete }: ListEditorProps
           maxLength={80}
           onChange={(e) => setName(e.target.value)}
           placeholder="List name"
-          className="h-11 min-w-0 flex-1 rounded-xl border border-line bg-bg px-3 text-base focus:border-accent focus:outline-none disabled:text-ink-muted"
+          className="field min-w-0 flex-1"
         />
       </div>
       <fieldset className="flex flex-wrap items-center gap-2">

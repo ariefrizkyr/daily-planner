@@ -11,7 +11,6 @@ import type { RolloverDestination } from "@/lib/types";
 import { useView } from "./view-context";
 import { WorkDaysField } from "./work-days-field";
 
-const field = "h-10 rounded-xl border border-line bg-bg px-2.5 text-base text-ink focus:border-accent focus:outline-none md:text-sm pointer-coarse:h-11";
 const checkbox = "h-5 w-5 accent-[var(--accent)]";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
@@ -82,7 +81,7 @@ function SettingsPanel() {
                 aria-label="Day ends at"
                 value={settings.rollover_time}
                 onChange={(e) => e.target.value && updateSettings({ rollover_time: e.target.value })}
-                className={field}
+                className="field"
               />
             </Row>
             <Row label="Time zone">
@@ -90,7 +89,7 @@ function SettingsPanel() {
                 aria-label="Time zone"
                 value={settings.timezone ?? ""}
                 onChange={(e) => updateSettings({ timezone: e.target.value })}
-                className={`${field} max-w-[14rem]`}
+                className="field max-w-[14rem]"
               >
                 {zones.map((zone) => (
                   <option key={zone} value={zone}>
@@ -117,7 +116,7 @@ function SettingsPanel() {
                 aria-label="Move open tasks to"
                 value={settings.rollover_destination}
                 onChange={(e) => updateSettings({ rollover_destination: e.target.value as RolloverDestination })}
-                className={field}
+                className="field"
               >
                 <option value="next_day">Next day</option>
                 <option value="next_working_day">Next working day</option>

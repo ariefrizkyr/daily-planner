@@ -41,6 +41,11 @@
   --warn-soft: #f6ebd6;
   --warn-ink: #85663a;
   --today: #f1ede4;
+  /* Focus: soft sage tints of --accent. Field border + halo, and the outline
+     used by buttons/links (it follows their own border-radius). */
+  --focus-border: rgb(110 140 112 / 0.6);
+  --focus-ring: rgb(110 140 112 / 0.2);
+  --focus-outline: rgb(110 140 112 / 0.55);
   --shadow: 0 1px 2px rgb(60 50 30 / 0.05), 0 4px 14px rgb(60 50 30 / 0.04);
   --shadow-lift: 0 10px 30px rgb(60 50 30 / 0.12);
 
@@ -78,6 +83,9 @@
   --warn-soft: #3a3326;
   --warn-ink: #d8bb85;
   --today: #262624;
+  --focus-border: rgb(145 173 144 / 0.6);
+  --focus-ring: rgb(145 173 144 / 0.22);
+  --focus-outline: rgb(145 173 144 / 0.6);
   --shadow: 0 1px 2px rgb(0 0 0 / 0.25);
   --shadow-lift: 0 12px 32px rgb(0 0 0 / 0.45);
 
@@ -139,9 +147,50 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+/* Fallback for buttons, links, tabs, chips, checkboxes and drag handles: a soft
+   outline hugging the element's own rounded corners, never offset into a gap.
+   Text fields opt out via .field-ring / .field-input and draw their own ring.
+   Must live in @layer base: unlayered rules beat every Tailwind utility, which
+   is why `outline-none` used to have no effect on inputs. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--focus-outline);
+    outline-offset: 0;
+  }
+}
+
+/* Shared text-field focus treatment. Put it on the element that owns the rounded
+   shape: a standalone input/select/textarea, or the wrapper around a bare
+   .field-input (the ring lights up via :focus-within, so it follows the wrapper's
+   radius instead of the inner input's square box). */
+@utility field-ring {
+  border-width: 1px;
+  border-color: var(--field-border, var(--line));
+  outline: none;
+  transition:
+    background-color 150ms ease-out,
+    border-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+
+  &:focus-within {
+    border-color: var(--focus-border);
+    @apply ring-3 ring-(color:--focus-ring);
+  }
+}
+
+/* Borderless until focused (quick-add row, subtask rows, title). */
+@utility field-ring-quiet {
+  --field-border: transparent;
+}
+
+/* Standard bordered control: input, select, textarea, date/time inputs. */
+@utility field {
+  @apply field-ring h-10 rounded-xl bg-bg px-3 text-base text-ink placeholder:text-ink-faint md:text-[15px] pointer-coarse:h-11 disabled:cursor-not-allowed disabled:opacity-60;
+}
+
+/* Bare input living inside a .field-ring wrapper. */
+@utility field-input {
+  @apply h-full min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink-faint md:text-[15px];
 }
 
 ::selection {

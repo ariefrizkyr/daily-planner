@@ -19,7 +19,7 @@ export function QuickAdd({ target, label }: { target: ContainerTarget; label: st
         void createTask(target, title);
         setTitle("");
       }}
-      className="flex items-center gap-2.5 rounded-[14px] bg-card/70 px-3 transition-colors duration-150 focus-within:bg-card focus-within:shadow-soft hover:bg-card"
+      className="field-ring field-ring-quiet flex h-10 items-center gap-2.5 rounded-2xl bg-card/70 px-3 pointer-coarse:h-11 focus-within:bg-card hover:bg-card"
     >
       <Plus size={16} className="shrink-0 text-ink-faint" aria-hidden />
       <label htmlFor={id} className="sr-only">
@@ -33,7 +33,7 @@ export function QuickAdd({ target, label }: { target: ContainerTarget; label: st
         placeholder="Add a task"
         autoComplete="off"
         enterKeyHint="done"
-        className="h-11 min-w-0 flex-1 bg-transparent text-base text-ink placeholder:text-ink-faint focus:outline-none md:text-[15px]"
+        className="field-input"
       />
     </form>
   );

@@ -97,7 +97,7 @@ export function SearchBar({ query, filters, onQueryChange, compact = false }: Se
   return (
     <div
       ref={anchorRef}
-      className={`flex h-10 items-center gap-2 rounded-xl border border-line bg-card/60 px-3 focus-within:border-accent pointer-coarse:h-11 ${
+      className={`field-ring flex h-10 items-center gap-2 rounded-xl bg-card/60 px-3 pointer-coarse:h-11 ${
         compact ? "absolute inset-x-2 top-1/2 z-30 -translate-y-1/2 bg-card shadow-lift" : "w-full max-w-xs"
       }`}
     >
@@ -123,7 +123,7 @@ export function SearchBar({ query, filters, onQueryChange, compact = false }: Se
             if (compact) setExpanded(false);
           }
         }}
-        className="h-full min-w-0 flex-1 bg-transparent text-base text-ink placeholder:text-ink-faint focus:outline-none md:text-sm [&::-webkit-search-cancel-button]:hidden"
+        className="field-input [&::-webkit-search-cancel-button]:hidden"
       />
       {(query || compact) && (
         <button

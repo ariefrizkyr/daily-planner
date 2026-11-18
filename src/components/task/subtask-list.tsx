@@ -81,7 +81,7 @@ function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
           commit();
         }}
         onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-        className={`h-9 min-w-0 flex-1 bg-transparent text-base focus:outline-none md:text-[15px] ${
+        className={`field-ring field-ring-quiet h-9 min-w-0 flex-1 rounded-xl bg-transparent px-2 text-base md:text-[15px] ${
           subtask.done ? "text-done-ink" : "text-ink"
         }`}
       />
@@ -139,7 +139,7 @@ export function SubtaskList({ task }: { task: Task }) {
           void addSubtask(task.id, title);
           setTitle("");
         }}
-        className="flex items-center gap-2 px-1"
+        className="field-ring field-ring-quiet flex h-10 items-center gap-2 rounded-xl px-1 pointer-coarse:h-11"
       >
         <Plus size={15} className="mx-1.5 shrink-0 text-ink-faint" aria-hidden />
         <label htmlFor="new-subtask" className="sr-only">
@@ -151,7 +151,7 @@ export function SubtaskList({ task }: { task: Task }) {
           onChange={(e) => setTitle(e.target.value)}
           placeholder="Add a subtask"
           enterKeyHint="done"
-          className="h-10 min-w-0 flex-1 bg-transparent text-base text-ink placeholder:text-ink-faint focus:outline-none md:text-[15px]"
+          className="field-input"
         />
       </form>
     </section>

@@ -94,7 +94,7 @@ export function NotesEditor({ content, onSave }: NotesEditorProps) {
     <div className="flex flex-col gap-2">
       <EditorToolbar editor={editor} linkActive={linkOpen} onLink={() => setLinkOpen(true)} />
       {linkOpen && <LinkInput editor={editor} onClose={() => setLinkOpen(false)} />}
-      <div className="rounded-2xl border border-line bg-bg/60 px-3.5 py-3 focus-within:border-accent">
+      <div className="field-ring rounded-2xl bg-bg/60 px-3.5 py-3">
         <EditorContent editor={editor} />
       </div>
     </div>
@@ -132,7 +132,7 @@ function LinkInput({ editor, onClose }: { editor: Editor; onClose: () => void })
         e.preventDefault();
         apply();
       }}
-      className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-bg px-2 py-1.5"
+      className="field-ring flex flex-wrap items-center gap-2 rounded-xl bg-bg px-2 py-0.5"
     >
       <label htmlFor="notes-link" className="sr-only">
         Link URL
@@ -154,7 +154,7 @@ function LinkInput({ editor, onClose }: { editor: Editor; onClose: () => void })
             finish();
           }
         }}
-        className="h-9 min-w-0 flex-1 bg-transparent px-1 text-base focus:outline-none md:text-sm"
+        className="field-input px-1 py-1.5"
       />
       {hasLink && isSafeLink(currentHref) && (
         <a

@@ -36,7 +36,6 @@ const KINDS: { value: RepeatKind; label: string }[] = [
 
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
 const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const field = "h-10 rounded-xl border border-line bg-bg px-2.5 text-base text-ink focus:border-accent focus:outline-none md:text-sm";
 
 export function RepeatPicker({ recurrence, anchorDate, workDays, onApply }: RepeatPickerProps) {
   const initial = useMemo(
@@ -67,7 +66,7 @@ export function RepeatPicker({ recurrence, anchorDate, workDays, onApply }: Repe
             const kind = e.target.value as RepeatKind;
             set(kind === "workdays" ? { kind, weekdays: workDays } : { kind });
           }}
-          className={`${field} min-w-0 flex-1`}
+          className="field min-w-0 flex-1"
         >
           {KINDS.map((k) => (
             <option key={k.value} value={k.value}>
@@ -87,13 +86,13 @@ export function RepeatPicker({ recurrence, anchorDate, workDays, onApply }: Repe
             aria-label="Interval"
             value={config.interval}
             onChange={(e) => set({ interval: Math.max(1, Math.min(99, Number(e.target.value) || 1)) })}
-            className={`${field} w-16`}
+            className="field w-16"
           />
           <select
             aria-label="Unit"
             value={config.unit}
             onChange={(e) => set({ unit: e.target.value as RepeatUnit })}
-            className={field}
+            className="field"
           >
             <option value="day">days</option>
             <option value="week">weeks</option>
@@ -151,7 +150,7 @@ export function RepeatPicker({ recurrence, anchorDate, workDays, onApply }: Repe
             min={anchorDate}
             value={config.until ?? ""}
             onChange={(e) => set({ until: e.target.value || null })}
-            className={`${field} min-w-0 flex-1`}
+            className="field min-w-0 flex-1"
           />
         </label>
       )}

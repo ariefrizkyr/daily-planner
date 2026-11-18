@@ -29,7 +29,8 @@ export function TitleField({ value, done, onSave }: TitleFieldProps) {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
+    // scrollHeight excludes the 1px border drawn by .field-ring.
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
   }, [draft]);
 
   return (
@@ -60,7 +61,7 @@ export function TitleField({ value, done, onSave }: TitleFieldProps) {
           }
         }}
         aria-invalid={!draft.trim()}
-        className={`w-full resize-none overflow-hidden bg-transparent text-xl font-semibold leading-snug tracking-tight focus:outline-none ${
+        className={`field-ring field-ring-quiet -mx-2 block w-[calc(100%+1rem)] resize-none overflow-hidden rounded-xl bg-transparent px-2 py-1 text-xl font-semibold leading-snug tracking-tight ${
           done ? "text-done-ink" : "text-ink"
         }`}
       />
