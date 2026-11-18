@@ -14,7 +14,7 @@ import { AccountMenu } from "./account-menu";
 import { useView } from "./view-context";
 
 const pill =
-  "inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border px-3.5 text-sm transition-colors duration-150 pointer-coarse:h-11";
+  "inline-flex h-10 shrink-0 items-center gap-2 rounded-field border px-3.5 text-sm transition-colors duration-150 pointer-coarse:h-11";
 
 export function TopBar({ user }: { user: PlannerUser }) {
   const { today } = usePlannerState();

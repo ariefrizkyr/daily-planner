@@ -130,6 +130,8 @@
   --shadow-lift: var(--shadow-lift);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --radius-card: 14px;
+  /* Every text field and field-like control: the notes editor's corner (rounded-2xl). */
+  --radius-field: 16px;
 }
 
 html,
@@ -159,11 +161,13 @@ body {
   }
 }
 
-/* Shared text-field focus treatment. Put it on the element that owns the rounded
-   shape: a standalone input/select/textarea, or the wrapper around a bare
-   .field-input (the ring lights up via :focus-within, so it follows the wrapper's
-   radius instead of the inner input's square box). */
+/* Shared text-field treatment (border, radius, focus ring). Put it on the element
+   that owns the rounded shape: a standalone input/select/textarea, or the wrapper
+   around a bare .field-input (the ring lights up via :focus-within, so it follows
+   the wrapper's radius instead of the inner input's square box). The radius lives
+   here so no field needs its own rounded-* class. */
 @utility field-ring {
+  border-radius: var(--radius-field);
   border-width: 1px;
   border-color: var(--field-border, var(--line));
   outline: none;
@@ -185,7 +189,7 @@ body {
 
 /* Standard bordered control: input, select, textarea, date/time inputs. */
 @utility field {
-  @apply field-ring h-10 rounded-xl bg-bg px-3 text-base text-ink placeholder:text-ink-faint md:text-[15px] pointer-coarse:h-11 disabled:cursor-not-allowed disabled:opacity-60;
+  @apply field-ring h-10 bg-bg px-3 text-base text-ink placeholder:text-ink-faint md:text-[15px] pointer-coarse:h-11 disabled:cursor-not-allowed disabled:opacity-60;
 }
 
 /* Bare input living inside a .field-ring wrapper. */

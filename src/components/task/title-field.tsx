@@ -61,7 +61,7 @@ export function TitleField({ value, done, onSave }: TitleFieldProps) {
           }
         }}
         aria-invalid={!draft.trim()}
-        className={`field-ring field-ring-quiet -mx-2 block w-[calc(100%+1rem)] resize-none overflow-hidden rounded-xl bg-transparent px-2 py-1 text-xl font-semibold leading-snug tracking-tight ${
+        className={`field-ring field-ring-quiet -mx-2 block w-[calc(100%+1rem)] resize-none overflow-hidden bg-transparent px-2 py-1 text-xl font-semibold leading-snug tracking-tight ${
           done ? "text-done-ink" : "text-ink"
         }`}
       />

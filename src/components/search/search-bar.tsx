@@ -97,7 +97,7 @@ export function SearchBar({ query, filters, onQueryChange, compact = false }: Se
   return (
     <div
       ref={anchorRef}
-      className={`field-ring flex h-10 items-center gap-2 rounded-xl bg-card/60 px-3 pointer-coarse:h-11 ${
+      className={`field-ring flex h-10 items-center gap-2 bg-card/60 px-3 pointer-coarse:h-11 ${
         compact ? "absolute inset-x-2 top-1/2 z-30 -translate-y-1/2 bg-card shadow-lift" : "w-full max-w-xs"
       }`}
     >

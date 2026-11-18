@@ -47,7 +47,7 @@ export function FilterPopover({ filters, onChange, compact = false }: FilterPopo
         aria-expanded={open}
         aria-label={active ? "Filters (active)" : "Filters"}
         onClick={() => setOpen((v) => !v)}
-        className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3 text-sm transition-colors duration-150 pointer-coarse:h-11 ${
+        className={`inline-flex h-10 items-center gap-2 rounded-field border px-3 text-sm transition-colors duration-150 pointer-coarse:h-11 ${
           active ? "border-accent bg-accent-soft text-ink" : "border-line text-ink-muted hover:bg-card hover:text-ink"
         }`}
       >

@@ -14,7 +14,7 @@ import { useDropMark } from "./drop-indicator";
 export function CardSubtasks({ task, id }: { task: Task; id: string }) {
   return (
     <SortableContext id={`subtasks:${task.id}`} items={task.subtasks.map((s) => s.id)} strategy={noShift}>
-      <ul id={id} aria-label={`Subtasks of ${task.title}`} className="mt-1.5 flex flex-col pl-8">
+      <ul id={id} data-native-menu aria-label={`Subtasks of ${task.title}`} className="mt-1.5 flex flex-col pl-8">
         {task.subtasks.map((subtask) => (
           <CardSubtaskRow key={subtask.id} parentId={task.id} subtask={subtask} />
         ))}

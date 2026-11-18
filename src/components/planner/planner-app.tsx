@@ -94,8 +94,8 @@ export function BoardSkeleton() {
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="w-full shrink-0 border-r border-line/70 px-4 pt-6 md:w-80">
               <div className="h-5 w-28 rounded-lg bg-line/60" />
-              <div className="mt-6 h-11 rounded-[14px] bg-card/70" />
-              <div className="mt-3 h-14 rounded-[14px] bg-card/50" />
+              <div className="mt-6 h-11 rounded-2xl bg-card/70" />
+              <div className="mt-3 h-14 rounded-2xl bg-card/50" />
             </div>
           ))}
         </div>

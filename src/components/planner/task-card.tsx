@@ -2,7 +2,7 @@
 
 import { useSortable } from "@dnd-kit/sortable";
 import { AlignLeft, ChevronRight, GripVertical, Repeat } from "lucide-react";
-import { useId, type HTMLAttributes } from "react";
+import { useId, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent } from "react";
 import { CheckButton } from "@/components/ui/check-button";
 import { isTempId } from "@/hooks/planner/actions";
 import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
@@ -12,7 +12,11 @@ import { isMissedOccurrence, type ContainerId } from "@/lib/rules";
 import type { Task } from "@/lib/types";
 import { CardSubtasks } from "./card-subtasks";
 import { useDropMark } from "./drop-indicator";
-import { MoveMenu } from "./move-menu";
+import { MoveMenu, type MoveMenuHandle } from "./move-menu";
+import { useView } from "./view-context";
+
+/** Fields and the subtask rows keep the browser's own context menu (spellcheck, paste, ...). */
+const NATIVE_MENU = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [data-native-menu]';
 
 interface TaskCardViewProps {
   task: Task;
@@ -28,6 +32,11 @@ export function TaskCardView({ task, overlay = false, handleRef, handleProps }: 
   const [expanded, toggleExpanded] = useSubtasksExpanded(task.id);
   const subtasksId = useId();
   const mark = useDropMark(task.id, !overlay);
+  const { isDragging } = useView();
+  const menuRef = useRef<MoveMenuHandle>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // Some browsers also fire `contextmenu` for the menu key; remember when we opened it from the keyboard.
+  const keyMenuAt = useRef(-Infinity);
   const subtasksDone = task.subtasks.filter((s) => s.done).length;
   const missed = today ? isMissedOccurrence(task, today) : false;
   const pending = isTempId(task.id);
@@ -38,19 +47,46 @@ export function TaskCardView({ task, overlay = false, handleRef, handleProps }: 
     </span>
   );
 
+  // Right-click / menu key: the same quick menu as "⋯", at the pointer. Never while dragging or on touch
+  // (long-press belongs to the drag; "⋯" is the touch path), and fields keep the native menu.
+  const onContextMenu = (e: MouseEvent<HTMLDivElement>) => {
+    const target = e.target as Element;
+    // Portaled menu content also bubbles here through the React tree.
+    const menu = menuRef.current;
+    if (!menu || !e.currentTarget.contains(target) || target.closest(NATIVE_MENU)) return;
+    if ((e.nativeEvent as PointerEvent).pointerType === "touch") return;
+    e.preventDefault();
+    if (isDragging || e.timeStamp - keyMenuAt.current < 1000) return;
+    menu.openAt({ x: e.clientX, y: e.clientY });
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
+    const target = e.target as Element;
+    const menu = menuRef.current;
+    if (!menu || !e.currentTarget.contains(target) || target.closest(NATIVE_MENU)) return;
+    e.preventDefault();
+    if (isDragging) return;
+    keyMenuAt.current = e.timeStamp;
+    menu.openAt(null);
+  };
+
   // A drop in the middle of the card nests into it: a soft ring (muted when the dragged task can't nest).
+  // The same ring tint marks the card whose menu is open.
+  const menuRing = menuOpen ? "ring-2 ring-accent/30" : "";
   const surface =
     mark === "nest"
       ? "border-transparent bg-accent-soft ring-2 ring-accent/70"
       : mark === "blocked"
         ? "border-transparent bg-warn-soft ring-2 ring-warn-ink/40"
         : task.done
-          ? "border-transparent bg-done-bg"
-          : "border-line bg-card shadow-soft hover:bg-card-hover";
+          ? `border-transparent bg-done-bg ${menuRing}`
+          : `border-line shadow-soft ${menuOpen ? `bg-card-hover ${menuRing}` : "bg-card hover:bg-card-hover"}`;
 
   return (
     <div
-      className={`group relative rounded-[14px] border px-3 py-2.5 transition-colors duration-150 ${surface} ${
+      onContextMenu={onContextMenu}
+      onKeyDown={onKeyDown}
+      className={`group relative rounded-2xl border px-3 py-2.5 transition-colors duration-150 ${surface} ${
         overlay ? "rotate-1 shadow-lift" : ""
       } ${pending ? "opacity-70" : ""}`}
     >
@@ -100,7 +136,7 @@ export function TaskCardView({ task, overlay = false, handleRef, handleProps }: 
             >
               <GripVertical size={15} aria-hidden />
             </button>
-            {!pending && <MoveMenu task={task} />}
+            {!pending && <MoveMenu ref={menuRef} task={task} onOpenChange={setMenuOpen} />}
           </div>
         )}
       </div>

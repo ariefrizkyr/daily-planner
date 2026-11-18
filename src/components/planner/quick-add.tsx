@@ -19,7 +19,7 @@ export function QuickAdd({ target, label }: { target: ContainerTarget; label: st
         void createTask(target, title);
         setTitle("");
       }}
-      className="field-ring field-ring-quiet flex h-10 items-center gap-2.5 rounded-2xl bg-card/70 px-3 pointer-coarse:h-11 focus-within:bg-card hover:bg-card"
+      className="field-ring field-ring-quiet flex h-10 items-center gap-2.5 bg-card/70 px-3 pointer-coarse:h-11 focus-within:bg-card hover:bg-card"
     >
       <Plus size={16} className="shrink-0 text-ink-faint" aria-hidden />
       <label htmlFor={id} className="sr-only">

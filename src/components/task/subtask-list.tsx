@@ -55,7 +55,7 @@ function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={`group flex flex-wrap items-center gap-2 rounded-xl px-1 py-1 ${isDragging ? "bg-card-hover shadow-soft" : ""}`}
+      className={`group flex flex-wrap items-center gap-2 rounded-2xl px-1 py-1 ${isDragging ? "bg-card-hover shadow-soft" : ""}`}
     >
       <button
         ref={setActivatorNodeRef}
@@ -91,7 +91,7 @@ function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
           commit();
           setCursor(subtask.position);
         }}
-        className={`field-ring field-ring-quiet h-9 min-w-0 flex-1 rounded-xl bg-transparent px-2 text-base md:text-[15px] ${
+        className={`field-ring field-ring-quiet h-9 min-w-0 flex-1 bg-transparent px-2 text-base md:text-[15px] ${
           subtask.done ? "text-done-ink" : "text-ink"
         }`}
       />
@@ -133,7 +133,7 @@ function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
               setCursor(null);
               setNext("");
             }}
-            className="field-ring field-ring-quiet h-9 w-full rounded-xl bg-transparent px-2 text-base md:text-[15px]"
+            className="field-ring field-ring-quiet h-9 w-full bg-transparent px-2 text-base md:text-[15px]"
           />
         </div>
       )}
@@ -183,7 +183,7 @@ export function SubtaskList({ task }: { task: Task }) {
           void addSubtask(task.id, title);
           setTitle("");
         }}
-        className="field-ring field-ring-quiet flex h-10 items-center gap-2 rounded-xl px-1 pointer-coarse:h-11"
+        className="field-ring field-ring-quiet flex h-10 items-center gap-2 px-1 pointer-coarse:h-11"
       >
         <Plus size={15} className="mx-1.5 shrink-0 text-ink-faint" aria-hidden />
         <label htmlFor="new-subtask" className="sr-only">

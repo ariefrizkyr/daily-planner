@@ -10,6 +10,8 @@ interface PopoverProps {
   children: ReactNode;
   label: string;
   align?: "start" | "end";
+  /** Open at a viewport point (a context menu) instead of under the anchor. The anchor still owns outside presses and focus return. */
+  point?: { x: number; y: number } | null;
   className?: string;
   /** Move focus into the panel on open (off for type-ahead result lists). */
   autoFocus?: boolean;
@@ -28,6 +30,7 @@ export function Popover({
   children,
   label,
   align = "start",
+  point = null,
   className = "",
   autoFocus = true,
 }: PopoverProps) {
@@ -40,16 +43,23 @@ export function Popover({
   useLayoutEffect(() => {
     const panel = panelRef.current;
     const anchor = anchorRef.current;
-    if (!open || !panel || !anchor) return;
+    if (!open || !panel || (!anchor && !point)) return;
     const place = () => {
-      const a = anchor.getBoundingClientRect();
       const width = Math.min(panel.offsetWidth, window.innerWidth - MARGIN * 2);
       const height = panel.offsetHeight;
-      let left = align === "end" ? a.right - width : a.left;
+      let left = MARGIN;
+      let top = MARGIN;
+      if (point) {
+        // Pointer is the top-left corner; flip to the left / upwards when it would overflow.
+        left = point.x + width > window.innerWidth - MARGIN ? point.x - width : point.x;
+        top = point.y + height > window.innerHeight - MARGIN ? point.y - height : point.y;
+      } else if (anchor) {
+        const a = anchor.getBoundingClientRect();
+        left = align === "end" ? a.right - width : a.left;
+        const below = a.bottom + 6;
+        top = below + height > window.innerHeight - MARGIN && a.top - height - 6 > MARGIN ? a.top - height - 6 : below;
+      }
       left = Math.max(MARGIN, Math.min(left, window.innerWidth - width - MARGIN));
-      const below = a.bottom + 6;
-      const top =
-        below + height > window.innerHeight - MARGIN && a.top - height - 6 > MARGIN ? a.top - height - 6 : below;
       panel.style.left = `${left}px`;
       panel.style.top = `${Math.max(MARGIN, Math.min(top, window.innerHeight - height - MARGIN))}px`;
       panel.style.visibility = "visible";
@@ -57,11 +67,15 @@ export function Popover({
     place();
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
+    // Sub-views (date picker, nest list) change the panel's size: keep it inside the viewport.
+    const observer = new ResizeObserver(place);
+    observer.observe(panel);
     return () => {
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
+      observer.disconnect();
     };
-  }, [open, anchorRef, align]);
+  }, [open, anchorRef, align, point]);
 
   useEffect(() => {
     if (!open) return;

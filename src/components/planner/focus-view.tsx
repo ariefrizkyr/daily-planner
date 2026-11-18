@@ -70,7 +70,7 @@ export function FocusView() {
             onClick={() => setQuickDumpOpen(true)}
             aria-keyshortcuts="q"
             title="Quick dump (Q): file a thought in a list without putting it on today"
-            className="inline-flex h-11 shrink-0 items-center gap-2 rounded-[14px] bg-card/70 px-3.5 text-sm text-ink-muted transition-colors duration-150 hover:bg-card hover:text-ink"
+            className="inline-flex h-11 shrink-0 items-center gap-2 rounded-2xl bg-card/70 px-3.5 text-sm text-ink-muted transition-colors duration-150 hover:bg-card hover:text-ink"
           >
             <Lightbulb size={16} aria-hidden />
             <span className="max-sm:sr-only">Quick dump</span>

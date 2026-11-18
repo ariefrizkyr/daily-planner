@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarDays, ChevronLeft, CornerDownRight, MoreHorizontal, Sun, Sunrise, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { DeleteSection } from "@/components/task/delete-section";
 import { DatePicker } from "@/components/ui/date-picker";
 import { IconButton } from "@/components/ui/icon-button";
@@ -20,14 +20,31 @@ const item = `${itemBase} text-ink hover:bg-card-hover`;
 const mutedItem = `${itemBase} text-ink-muted hover:bg-card-hover`;
 const ARM_MS = 3000;
 
-/** "⋯" menu: the non-drag way to schedule, file or nest a task, plus a quick two-step delete. */
-export function MoveMenu({ task }: { task: Task }) {
+export interface MoveMenuHandle {
+  /** Open at a viewport point (right-click), or under the "⋯" button when null (keyboard). */
+  openAt: (point: { x: number; y: number } | null) => void;
+}
+
+interface MoveMenuProps {
+  task: Task;
+  ref?: Ref<MoveMenuHandle>;
+  /** Lets the card show it is the menu's subject while it is open. */
+  onOpenChange?: (open: boolean) => void;
+}
+
+/** "⋯" menu: the non-drag way to schedule, file or nest a task, plus a quick two-step delete. Also the card's context menu. */
+export function MoveMenu({ task, ref, onOpenChange }: MoveMenuProps) {
   const { moveTo, openTask, deleteTask, nestTask } = usePlanner();
   const { lists, today } = usePlannerState();
   const weekStart = useWeekStart();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const scopeRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+  const setOpen = (value: boolean) => {
+    setOpenState(value);
+    onOpenChange?.(value);
+  };
   const [view, setView] = useState<"menu" | "date" | "nest" | "deleteScope">("menu");
   const [armed, setArmed] = useState(false);
   const recurring = Boolean(task.recurrence_id);
@@ -48,6 +65,13 @@ export function MoveMenu({ task }: { task: Task }) {
     setView("menu");
     setArmed(false);
   };
+  const openAt = (at: { x: number; y: number } | null) => {
+    setView("menu");
+    setArmed(false);
+    setPoint(at);
+    setOpen(true);
+  };
+  useImperativeHandle(ref, () => ({ openAt }));
   const go = (target: ContainerTarget) => {
     close();
     void moveTo(task.id, target);
@@ -68,13 +92,13 @@ export function MoveMenu({ task }: { task: Task }) {
         onClick={(e) => {
           e.stopPropagation();
           if (open) close();
-          else setOpen(true);
+          else openAt(null);
         }}
         className="opacity-70 group-hover:opacity-100 focus-visible:opacity-100 md:opacity-0"
       >
         <MoreHorizontal size={16} aria-hidden />
       </IconButton>
-      <Popover anchorRef={anchorRef} open={open} onClose={close} label="Task actions" align="end" className="w-64">
+      <Popover anchorRef={anchorRef} open={open} onClose={close} label="Task actions" align="end" point={point} className="w-64">
         {view === "date" && today ? (
           <div>
             <button type="button" className={mutedItem} onClick={() => setView("menu")}>
