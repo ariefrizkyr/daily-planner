@@ -1,4 +1,4 @@
-# Daily Planner
+# Planner
 
 A calm, lightweight daily planner. Empty your head into lists on the left (starting with **Brain Dump**), then drag tasks onto day columns on the right.
 

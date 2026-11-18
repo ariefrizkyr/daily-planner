@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Focus, PanelLeft, Settings, X } from "lucide
 import { FilterPopover } from "@/components/search/filter-popover";
 import { SearchBar } from "@/components/search/search-bar";
 import { useSearchState } from "@/components/search/use-search-state";
+import { Logo } from "@/components/logo";
 import { IconButton } from "@/components/ui/icon-button";
 import { usePlannerState } from "@/hooks/planner/provider";
 import { useIsMobile } from "@/hooks/use-media-query";
@@ -29,6 +30,7 @@ export function TopBar({ user }: { user: PlannerUser }) {
   if (view.focusMode) {
     return (
       <header className="flex h-14 min-w-0 shrink-0 items-center gap-2 bg-today px-3 md:h-16 md:px-5">
+        <Logo className="mr-2" />
         <span className="inline-flex items-center gap-2 text-sm text-ink-muted">
           <Focus size={16} aria-hidden /> Focus
         </span>
@@ -44,6 +46,7 @@ export function TopBar({ user }: { user: PlannerUser }) {
 
   return (
     <header className="relative flex h-14 min-w-0 shrink-0 items-center gap-1.5 border-b border-line bg-bg px-2 md:h-16 md:gap-2 md:px-4">
+      <Logo className="mr-1 md:mr-3" />
       {!isMobile && (
         <IconButton label={sidebarOpen ? "Hide lists" : "Show lists"} active={sidebarOpen} onClick={toggleSidebar}>
           <PanelLeft size={18} aria-hidden />
@@ -60,11 +63,11 @@ export function TopBar({ user }: { user: PlannerUser }) {
       >
         Today
       </button>
-      {/* Very narrow phones navigate with the date strip and swipes instead. */}
-      <IconButton label="Previous day" onClick={() => step(-1)} className="max-[379px]:hidden">
+      {/* Narrow phones navigate with the date strip and swipes instead. */}
+      <IconButton label="Previous day" onClick={() => step(-1)} className="max-[419px]:hidden">
         <ChevronLeft size={18} aria-hidden />
       </IconButton>
-      <IconButton label="Next day" onClick={() => step(1)} className="max-[379px]:hidden">
+      <IconButton label="Next day" onClick={() => step(1)} className="max-[419px]:hidden">
         <ChevronRight size={18} aria-hidden />
       </IconButton>
 
