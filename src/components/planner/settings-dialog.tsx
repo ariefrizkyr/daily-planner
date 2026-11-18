@@ -6,7 +6,7 @@ import { ThemeChoice } from "@/components/theme-choice";
 import { IconButton } from "@/components/ui/icon-button";
 import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
-import { browserTimeZone } from "@/lib/dates";
+import { browserTimeZone, toWeekStart, WEEKDAY_LONG } from "@/lib/dates";
 import type { RolloverDestination } from "@/lib/types";
 import { useView } from "./view-context";
 import { WorkDaysField } from "./work-days-field";
@@ -68,12 +68,30 @@ function SettingsPanel() {
         <div className="flex flex-col gap-6 overflow-y-auto px-5 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           <section className="flex flex-col gap-4">
             <h3 className="text-xs font-medium uppercase tracking-wide text-ink-faint">Days</h3>
+            <Row label="Week starts on" hint="The first column of every calendar.">
+              <select
+                aria-label="Week starts on"
+                value={settings.week_start}
+                onChange={(e) => updateSettings({ week_start: Number(e.target.value) })}
+                className="field"
+              >
+                {WEEKDAY_LONG.map((name, i) => (
+                  <option key={name} value={i + 1}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </Row>
             <div className="flex flex-col gap-2">
               <div>
                 <p className="text-[15px] text-ink">Work days</p>
                 <p className="text-xs text-ink-muted">Used by “Work days” repeats and “Next working day”.</p>
               </div>
-              <WorkDaysField value={settings.work_days} onChange={(work_days) => updateSettings({ work_days })} />
+              <WorkDaysField
+                value={settings.work_days}
+                weekStart={toWeekStart(settings.week_start)}
+                onChange={(work_days) => updateSettings({ work_days })}
+              />
             </div>
             <Row label="Day ends at" hint="Night owl? Use e.g. 04:00 so late tasks still count as today.">
               <input

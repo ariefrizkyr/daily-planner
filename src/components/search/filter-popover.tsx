@@ -2,9 +2,10 @@
 
 import { SlidersHorizontal } from "lucide-react";
 import { useRef, useState } from "react";
+import { DateField } from "@/components/ui/date-field";
 import { Popover } from "@/components/ui/popover";
 import { ListLabel } from "@/components/planner/list-label";
-import { usePlannerState } from "@/hooks/planner/provider";
+import { usePlannerState, useWeekStart } from "@/hooks/planner/provider";
 import { EMPTY_FILTERS, hasActiveFilters } from "@/lib/search";
 import type { SearchFilters, StatusFilter } from "@/lib/types";
 
@@ -30,7 +31,8 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
 }
 
 export function FilterPopover({ filters, onChange, compact = false }: FilterPopoverProps) {
-  const { lists } = usePlannerState();
+  const { lists, today } = usePlannerState();
+  const weekStart = useWeekStart();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const active = hasActiveFilters(filters);
@@ -101,26 +103,30 @@ export function FilterPopover({ filters, onChange, compact = false }: FilterPopo
             />
           </div>
 
-          {!filters.unscheduled && (
+          {!filters.unscheduled && today && (
             <div className="grid grid-cols-2 gap-2 px-1">
-              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+              <div className="flex min-w-0 flex-col gap-1 text-xs text-ink-muted">
                 From
-                <input
-                  type="date"
-                  value={filters.from ?? ""}
-                  onChange={(e) => set({ from: e.target.value || null })}
-                  className="field"
+                <DateField
+                  label="From"
+                  value={filters.from}
+                  placeholder="Any date"
+                  today={today}
+                  weekStart={weekStart}
+                  onChange={(from) => set({ from })}
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+              </div>
+              <div className="flex min-w-0 flex-col gap-1 text-xs text-ink-muted">
                 To
-                <input
-                  type="date"
-                  value={filters.to ?? ""}
-                  onChange={(e) => set({ to: e.target.value || null })}
-                  className="field"
+                <DateField
+                  label="To"
+                  value={filters.to}
+                  placeholder="Any date"
+                  today={today}
+                  weekStart={weekStart}
+                  onChange={(to) => set({ to })}
                 />
-              </label>
+              </div>
             </div>
           )}
 

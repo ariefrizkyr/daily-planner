@@ -1,4 +1,4 @@
-import { addDays, isoWeekday } from "../dates";
+import { addDays, DEFAULT_WEEK_START, isoWeekday } from "../dates";
 import { notesToText } from "../notes";
 import { POSITION_STEP } from "../position";
 import { DEFAULT_WORK_DAYS, type NotesDoc, type PlannerList, type Recurrence, type Task, type UserSettings } from "../types";
@@ -131,6 +131,7 @@ export function createSeed(today: string): LocalData {
     timezone: null,
     move_done_to_bottom: false,
     work_days: [...DEFAULT_WORK_DAYS],
+    week_start: DEFAULT_WEEK_START,
     last_rollover_date: null,
     last_closed_date: null,
   };

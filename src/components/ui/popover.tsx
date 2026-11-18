@@ -68,13 +68,19 @@ export function Popover({
     const panel = panelRef.current;
     if (autoFocus) panel?.querySelector<HTMLElement>("[data-autofocus], input, button, [tabindex]")?.focus();
 
+    // Popovers can nest (a date picker opened from the filter panel). Panels are
+    // portaled in open order, so a panel later in the document is on top of this one.
+    const layers = () => Array.from(document.querySelectorAll("[data-popover]"));
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       if (panel?.contains(target) || anchorRef.current?.contains(target)) return;
+      const hit = (target as Element).closest?.("[data-popover]");
+      if (hit && panel && layers().indexOf(hit) > layers().indexOf(panel)) return;
       onCloseRef.current();
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      if (panel && layers().at(-1) !== panel) return;
       event.preventDefault();
       event.stopPropagation();
       onCloseRef.current();
@@ -93,6 +99,7 @@ export function Popover({
     <div
       ref={panelRef}
       role="dialog"
+      data-popover=""
       aria-label={label}
       style={{ position: "fixed", top: 0, left: 0, visibility: "hidden" }}
       className={`z-50 max-w-[calc(100vw-16px)] rounded-2xl border border-line bg-card p-2 text-ink shadow-lift ${className}`}

@@ -2,7 +2,8 @@
 
 import { Repeat } from "lucide-react";
 import { useMemo, useState } from "react";
-import { addDays, formatDay } from "@/lib/dates";
+import { DateField } from "@/components/ui/date-field";
+import { addDays, formatDay, WEEKDAY_LONG, weekdayOrder } from "@/lib/dates";
 import {
   buildRule,
   defaultRepeat,
@@ -22,6 +23,9 @@ interface RepeatPickerProps {
   anchorDate: ISODate;
   /** The user's work days, copied into the rule when "Work days" is picked. */
   workDays: number[];
+  /** The planner's today and the ISO weekday weeks start on, for the "Ends" date picker and the weekday chips. */
+  today: ISODate;
+  weekStart: number;
   onApply: (config: RepeatConfig) => Promise<void>;
 }
 
@@ -34,10 +38,10 @@ const KINDS: { value: RepeatKind; label: string }[] = [
   { value: "custom", label: "Custom…" },
 ];
 
+/** Single-letter chip labels indexed by ISO weekday − 1. */
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
-const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
-export function RepeatPicker({ recurrence, anchorDate, workDays, onApply }: RepeatPickerProps) {
+export function RepeatPicker({ recurrence, anchorDate, workDays, today, weekStart, onApply }: RepeatPickerProps) {
   const initial = useMemo(
     () => (recurrence ? parseRule({ ...recurrence, dtstart: anchorDate }, workDays) : defaultRepeat(anchorDate)),
     [recurrence, anchorDate, workDays],
@@ -103,15 +107,14 @@ export function RepeatPicker({ recurrence, anchorDate, workDays, onApply }: Repe
 
       {showWeekdays && (
         <div role="group" aria-label="Weekdays" className="flex flex-wrap items-center gap-1 pl-[6.5rem]">
-          {WEEKDAYS.map((label, i) => {
-            const day = i + 1;
+          {weekdayOrder(weekStart).map((day) => {
             const on = config.weekdays.includes(day);
             return (
               <button
                 key={day}
                 type="button"
                 aria-pressed={on}
-                aria-label={WEEKDAY_NAMES[i]}
+                aria-label={WEEKDAY_LONG[day - 1]}
                 onClick={() =>
                   set({
                     weekdays: on
@@ -125,7 +128,7 @@ export function RepeatPicker({ recurrence, anchorDate, workDays, onApply }: Repe
                   on ? "bg-accent text-accent-ink" : "bg-panel text-ink-muted hover:text-ink"
                 }`}
               >
-                {label}
+                {WEEKDAYS[day - 1]}
               </button>
             );
           })}
@@ -143,16 +146,19 @@ export function RepeatPicker({ recurrence, anchorDate, workDays, onApply }: Repe
       )}
 
       {config.kind !== "none" && (
-        <label className="flex items-center gap-2 pl-[6.5rem] text-sm text-ink-muted">
+        <div className="flex items-center gap-2 pl-[6.5rem] text-sm text-ink-muted">
           Ends
-          <input
-            type="date"
+          <DateField
+            label="Ends"
+            value={config.until}
+            placeholder="Never"
+            today={today}
+            weekStart={weekStart}
             min={anchorDate}
-            value={config.until ?? ""}
-            onChange={(e) => set({ until: e.target.value || null })}
-            className="field min-w-0 flex-1"
+            onChange={(until) => set({ until })}
+            className="min-w-0 flex-1"
           />
-        </label>
+        </div>
       )}
 
       {(dirty || recurrence) && (

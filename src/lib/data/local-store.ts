@@ -5,6 +5,7 @@ import {
   detachesOccurrence,
   hasValidPlacement,
   NEST_RECURRING_MESSAGE,
+  normalizeWeekStart,
   normalizeWorkDays,
   planNest,
   planRollover,
@@ -17,8 +18,8 @@ import type { PlannerStore } from "./store";
 // Demo-mode store: in-memory, persisted to localStorage, seeded with sample
 // data. Applies the same rules as the SQL triggers, constraints and RPCs.
 
-// v4: nesting, promoting and undo (older demo data is reseeded).
-const STORAGE_KEY = "daily-planner:demo:v4";
+// v5: week start setting (v4: nesting, promoting and undo). Older demo data is reseeded.
+const STORAGE_KEY = "daily-planner:demo:v5";
 
 function assertPlacement(task: Pick<Task, "scheduled_date" | "list_id">) {
   if (!hasValidPlacement(task)) throw new Error("A task is either scheduled or in a list");
@@ -94,7 +95,8 @@ export function createLocalStore(): PlannerStore {
     },
     async updateSettings(patch) {
       const work = patch.work_days ? { work_days: normalizeWorkDays(patch.work_days) } : {};
-      Object.assign(data.settings, patch, work);
+      const week = patch.week_start !== undefined ? { week_start: normalizeWeekStart(patch.week_start) } : {};
+      Object.assign(data.settings, patch, work, week);
       save();
       return clone(data.settings);
     },

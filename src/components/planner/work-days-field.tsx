@@ -1,15 +1,20 @@
 "use client";
 
+import { WEEKDAY_LONG, weekdayOrder } from "@/lib/dates";
 import { WEEKDAY_NAMES } from "@/lib/recurrence";
 
-const FULL_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+interface WorkDaysFieldProps {
+  value: number[];
+  onChange: (days: number[]) => void;
+  /** ISO weekday the chips start on; the values stay ISO weekdays. */
+  weekStart: number;
+}
 
-/** Seven Mon…Sun toggle chips; the last selected day can't be turned off. */
-export function WorkDaysField({ value, onChange }: { value: number[]; onChange: (days: number[]) => void }) {
+/** Seven weekday toggle chips in week order; the last selected day can't be turned off. */
+export function WorkDaysField({ value, onChange, weekStart }: WorkDaysFieldProps) {
   return (
     <div role="group" aria-label="Work days" className="flex flex-wrap gap-1.5">
-      {WEEKDAY_NAMES.map((name, i) => {
-        const day = i + 1;
+      {weekdayOrder(weekStart).map((day) => {
         const on = value.includes(day);
         const locked = on && value.length === 1;
         return (
@@ -18,7 +23,7 @@ export function WorkDaysField({ value, onChange }: { value: number[]; onChange: 
             type="button"
             aria-pressed={on}
             aria-disabled={locked || undefined}
-            aria-label={FULL_NAMES[i]}
+            aria-label={WEEKDAY_LONG[day - 1]}
             title={locked ? "At least one work day is needed" : undefined}
             onClick={() => {
               if (locked) return;
@@ -28,7 +33,7 @@ export function WorkDaysField({ value, onChange }: { value: number[]; onChange: 
               on ? "bg-accent-soft font-medium text-ink" : "bg-panel text-ink-muted hover:text-ink"
             } ${locked ? "cursor-not-allowed" : ""}`}
           >
-            {name}
+            {WEEKDAY_NAMES[day - 1]}
           </button>
         );
       })}

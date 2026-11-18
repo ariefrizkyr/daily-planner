@@ -7,7 +7,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { IconButton } from "@/components/ui/icon-button";
 import { Popover } from "@/components/ui/popover";
 import type { DeleteScope } from "@/hooks/planner/actions";
-import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
+import { usePlanner, usePlannerState, useWeekStart } from "@/hooks/planner/provider";
 import { addDays } from "@/lib/dates";
 import type { ContainerTarget } from "@/lib/rules";
 import type { Task } from "@/lib/types";
@@ -24,6 +24,7 @@ const ARM_MS = 3000;
 export function MoveMenu({ task }: { task: Task }) {
   const { moveTo, openTask, deleteTask, nestTask } = usePlanner();
   const { lists, today } = usePlannerState();
+  const weekStart = useWeekStart();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const scopeRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -79,7 +80,12 @@ export function MoveMenu({ task }: { task: Task }) {
             <button type="button" className={mutedItem} onClick={() => setView("menu")}>
               <ChevronLeft size={16} aria-hidden /> Back
             </button>
-            <DatePicker value={task.scheduled_date} today={today} onChange={(date) => go({ kind: "day", date })} />
+            <DatePicker
+              value={task.scheduled_date}
+              today={today}
+              weekStart={weekStart}
+              onChange={(date) => go({ kind: "day", date })}
+            />
           </div>
         ) : view === "nest" ? (
           <NestPicker

@@ -1,4 +1,5 @@
 import type { PostgrestError } from "@supabase/supabase-js";
+import { toWeekStart } from "../dates";
 import { createClient } from "../supabase/client";
 import { completionPatch } from "../rules";
 import {
@@ -88,6 +89,7 @@ function toSettings(row: Row): UserSettings {
     timezone: (row.timezone as string | null) ?? null,
     move_done_to_bottom: Boolean(row.move_done_to_bottom),
     work_days: ((row.work_days as number[] | null) ?? DEFAULT_WORK_DAYS).map(Number),
+    week_start: toWeekStart(row.week_start),
     last_rollover_date: (row.last_rollover_date as string | null) ?? null,
     last_closed_date: (row.last_closed_date as string | null) ?? null,
   };

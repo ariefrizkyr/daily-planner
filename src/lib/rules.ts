@@ -120,6 +120,12 @@ export function normalizeWorkDays(days: number[]): number[] {
   return unique;
 }
 
+/** An ISO weekday 1..7; mirrors the `week_start` check constraint. */
+export function normalizeWeekStart(day: number): number {
+  if (!Number.isInteger(day) || day < 1 || day > 7) throw new Error("Pick a day from Monday to Sunday");
+  return day;
+}
+
 /** Where open tasks of `closingDay` go; null means Brain Dump. */
 export function rolloverTarget(
   settings: Pick<UserSettings, "rollover_destination" | "work_days">,

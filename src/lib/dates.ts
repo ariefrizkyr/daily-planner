@@ -51,6 +51,65 @@ export function dayOfMonth(date: ISODate): number {
   return toUtc(date).getUTCDate();
 }
 
+/** The 1st of `date`'s month. */
+export function startOfMonth(date: ISODate): ISODate {
+  return `${date.slice(0, 7)}-01`;
+}
+
+/** `date` moved by whole months; the day is clamped to the target month's length (Jan 31 + 1 → Feb 28/29). */
+export function addMonths(date: ISODate, months: number): ISODate {
+  const [y, m, d] = date.split("-").map(Number);
+  const index = y * 12 + (m - 1) + months;
+  const year = Math.floor(index / 12);
+  const month = (index % 12) + 1;
+  const length = new Date(Date.UTC(year, month, 0)).getUTCDate(); // day 0 of the next month
+  return `${year}-${String(month).padStart(2, "0")}-${String(Math.min(d, length)).padStart(2, "0")}`;
+}
+
+/** Full weekday names indexed by ISO weekday − 1 (Monday first). */
+export const WEEKDAY_LONG = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/** Week start as ISO weekday: Monday = 1 … Sunday = 7. */
+export const DEFAULT_WEEK_START = 1;
+
+/** Coerces anything that isn't an ISO weekday 1..7 to the default (Monday). */
+export function toWeekStart(value: unknown): number {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 && n <= 7 ? n : DEFAULT_WEEK_START;
+}
+
+/** Days since the week began, 0 … 6 (0 on the first day of the week). */
+function weekOffset(date: ISODate, weekStart: number): number {
+  return (isoWeekday(date) - weekStart + 7) % 7;
+}
+
+/** First day of the week containing `date`. */
+export function startOfWeek(date: ISODate, weekStart: number): ISODate {
+  return addDays(date, -weekOffset(date, weekStart));
+}
+
+/** Last day of the week containing `date`. */
+export function endOfWeek(date: ISODate, weekStart: number): ISODate {
+  return addDays(date, 6 - weekOffset(date, weekStart));
+}
+
+/** The seven ISO weekdays in display order for a week starting on `weekStart` (7 → 7, 1, 2 … 6). */
+export function weekdayOrder(weekStart: number): number[] {
+  return Array.from({ length: 7 }, (_, i) => ((weekStart - 1 + i) % 7) + 1);
+}
+
+/**
+ * The 42 days (six full weeks) shown for a month: the week containing the 1st
+ * through to the end of the sixth week. `month` is 1..12. The leading padding is
+ * `(weekday of the 1st − weekStart + 7) % 7` days, at most 6, and 6 + 31 ≤ 42,
+ * so every month fits.
+ */
+export function monthGrid(year: number, month: number, weekStart: number): ISODate[] {
+  const first: ISODate = `${year}-${String(month).padStart(2, "0")}-01`;
+  const gridStart = startOfWeek(first, weekStart);
+  return Array.from({ length: 42 }, (_, i) => addDays(gridStart, i));
+}
+
 /** Midnight UTC `Date` for libraries (rrule) that need a Date object. */
 export function isoToUtcDate(date: ISODate): Date {
   return toUtc(date);

@@ -2,7 +2,7 @@
 
 import { createContext, use, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { loadStore } from "@/lib/data";
-import { addDays, browserTimeZone, plannerToday } from "@/lib/dates";
+import { addDays, browserTimeZone, plannerToday, toWeekStart } from "@/lib/dates";
 import { containerOf, sortTasks, type ContainerId } from "@/lib/rules";
 import type { Task } from "@/lib/types";
 import { createActions, type PlannerActions } from "./actions";
@@ -135,6 +135,11 @@ export function usePlannerState(): PlannerState {
   const value = use(StateContext);
   if (!value) throw new Error("usePlannerState must be used inside PlannerProvider");
   return value.state;
+}
+
+/** The user's "week starts on" setting as an ISO weekday (Monday until settings load). */
+export function useWeekStart(): number {
+  return toWeekStart(usePlannerState().settings?.week_start);
 }
 
 export function usePlanner(): PlannerActions {

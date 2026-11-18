@@ -6,7 +6,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { IconButton } from "@/components/ui/icon-button";
 import { Popover } from "@/components/ui/popover";
 import { ListLabel } from "@/components/planner/list-label";
-import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
+import { usePlanner, usePlannerState, useWeekStart } from "@/hooks/planner/provider";
 import type { ContainerTarget } from "@/lib/rules";
 import type { Subtask } from "@/lib/types";
 
@@ -18,6 +18,7 @@ const item = `${itemBase} text-ink hover:bg-card-hover`;
 export function PromoteMenu({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
   const { promoteSubtask } = usePlanner();
   const { lists, today } = usePlannerState();
+  const weekStart = useWeekStart();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<"menu" | "date">("menu");
@@ -50,7 +51,7 @@ export function PromoteMenu({ taskId, subtask }: { taskId: string; subtask: Subt
             <button type="button" className={`${itemBase} text-ink-muted hover:bg-card-hover`} onClick={() => setView("menu")}>
               <ChevronLeft size={16} aria-hidden /> Back
             </button>
-            <DatePicker value={null} today={today} onChange={(date) => go({ kind: "day", date })} />
+            <DatePicker value={null} today={today} weekStart={weekStart} onChange={(date) => go({ kind: "day", date })} />
           </div>
         ) : (
           <div className="flex flex-col">

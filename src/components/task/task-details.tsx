@@ -4,7 +4,7 @@ import { Repeat, X } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { CheckButton } from "@/components/ui/check-button";
 import { IconButton } from "@/components/ui/icon-button";
-import { usePlanner, usePlannerState, useTask } from "@/hooks/planner/provider";
+import { usePlanner, usePlannerState, useTask, useWeekStart } from "@/hooks/planner/provider";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { isMissedOccurrence } from "@/lib/rules";
 import { DEFAULT_WORK_DAYS, type Task } from "@/lib/types";
@@ -29,6 +29,7 @@ export function TaskDetails() {
 function DetailsDialog({ task }: { task: Task }) {
   const { openTask, toggleDone, updateTask, updateNotes, setRepeat, applyToFuture, deleteTask, moveTo } = usePlanner();
   const { recurrences, lists, today, settings } = usePlannerState();
+  const weekStart = useWeekStart();
   const panelRef = useRef<HTMLDivElement>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [scopePrompt, setScopePrompt] = useState(false);
@@ -137,6 +138,8 @@ function DetailsDialog({ task }: { task: Task }) {
                 recurrence={recurrence}
                 anchorDate={task.scheduled_date ?? today}
                 workDays={settings?.work_days ?? DEFAULT_WORK_DAYS}
+                today={today}
+                weekStart={weekStart}
                 onApply={(config) => setRepeat(task.id, config)}
               />
             )}

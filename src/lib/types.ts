@@ -90,6 +90,8 @@ export interface UserSettings {
   move_done_to_bottom: boolean;
   /** ISO weekdays (Monday = 1), sorted, at least one. */
   work_days: number[];
+  /** ISO weekday the calendar weeks start on (Monday = 1 … Sunday = 7). */
+  week_start: number;
   /** Planner day of the last automatic rollover. */
   last_rollover_date: ISODate | null;
   /** Last day closed with "Close day"; automatic rollover leaves it and earlier days alone. */

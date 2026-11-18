@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { ListLabel } from "@/components/planner/list-label";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Popover } from "@/components/ui/popover";
-import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
+import { usePlanner, usePlannerState, useWeekStart } from "@/hooks/planner/provider";
 import { relativeDayLabel } from "@/lib/dates";
 import type { Task } from "@/lib/types";
 
@@ -17,6 +17,7 @@ const field = "field min-w-0 flex-1 text-left";
  */
 export function TaskMetaFields({ task }: { task: Task }) {
   const { lists, today } = usePlannerState();
+  const weekStart = useWeekStart();
   const { moveTo } = usePlanner();
   const dateRef = useRef<HTMLButtonElement>(null);
   const unscheduleRef = useRef<HTMLButtonElement>(null);
@@ -77,6 +78,7 @@ export function TaskMetaFields({ task }: { task: Task }) {
             <DatePicker
               value={task.scheduled_date}
               today={today}
+              weekStart={weekStart}
               onChange={(date) => {
                 close();
                 void moveTo(task.id, { kind: "day", date });
