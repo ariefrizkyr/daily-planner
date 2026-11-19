@@ -90,6 +90,7 @@ function toSettings(row: Row): UserSettings {
     move_done_to_bottom: Boolean(row.move_done_to_bottom),
     work_days: ((row.work_days as number[] | null) ?? DEFAULT_WORK_DAYS).map(Number),
     week_start: toWeekStart(row.week_start),
+    work_days_only: Boolean(row.work_days_only),
     last_rollover_date: (row.last_rollover_date as string | null) ?? null,
     last_closed_date: (row.last_closed_date as string | null) ?? null,
   };

@@ -132,6 +132,7 @@ export function createSeed(today: string): LocalData {
     move_done_to_bottom: false,
     work_days: [...DEFAULT_WORK_DAYS],
     week_start: DEFAULT_WEEK_START,
+    work_days_only: false,
     last_rollover_date: null,
     last_closed_date: null,
   };

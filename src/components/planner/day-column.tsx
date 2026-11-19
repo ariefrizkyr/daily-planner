@@ -1,7 +1,7 @@
 "use client";
 
 import { memo } from "react";
-import { useContainerTasks } from "@/hooks/planner/provider";
+import { useContainerTasks, useDayTaskCounts } from "@/hooks/planner/provider";
 import { formatDay } from "@/lib/dates";
 import { dayContainer } from "@/lib/rules";
 import type { ISODate } from "@/lib/types";
@@ -15,11 +15,29 @@ interface DayColumnProps {
   isPast: boolean;
   /** Not one of the user's work days: the header is slightly muted. */
   isOffDay: boolean;
+  /** Hidden days ("Show work days only") that follow this column up to the next one; keep the array stable. */
+  hiddenAfter: ISODate[];
 }
 
-export const DayColumn = memo(function DayColumn({ date, isToday, isPast, isOffDay }: DayColumnProps) {
+/** What the header chip says about the tasks on the hidden days after a column; null when there are none. */
+function hiddenSummary(dates: ISODate[], counts: number[]) {
+  const total = counts.reduce((sum, n) => sum + n, 0);
+  if (total === 0) return null;
+  const busy = dates.filter((_, i) => counts[i] > 0);
+  // A run where every day has tasks reads as a range: "Sat–Sun".
+  const short =
+    busy.length === dates.length && dates.length > 1
+      ? `${formatDay(dates[0], "EEE")}–${formatDay(dates[dates.length - 1], "EEE")}`
+      : busy.map((d) => formatDay(d, "EEE")).join(", ");
+  const long = busy.map((d) => formatDay(d, "EEEE")).join(", ");
+  const title = `${total} ${total === 1 ? "task" : "tasks"} on ${long} ${total === 1 ? "is" : "are"} hidden (Show work days only is on)`;
+  return { total, short, title };
+}
+
+export const DayColumn = memo(function DayColumn({ date, isToday, isPast, isOffDay, hiddenAfter }: DayColumnProps) {
   const containerId = dayContainer(date);
   const tasks = useContainerTasks(containerId);
+  const hidden = hiddenSummary(hiddenAfter, useDayTaskCounts(hiddenAfter));
   const done = tasks.filter((t) => t.done).length;
   const label = formatDay(date, "EEEE, MMMM d");
 
@@ -38,6 +56,16 @@ export const DayColumn = memo(function DayColumn({ date, isToday, isPast, isOffD
         </h2>
         {isToday && (
           <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-medium text-ink">Today</span>
+        )}
+        {hidden && (
+          <span
+            role="note"
+            title={hidden.title}
+            aria-label={hidden.title}
+            className="max-w-full truncate rounded-full bg-panel px-2 py-0.5 text-xs text-ink-faint"
+          >
+            +{hidden.total} on {hidden.short}
+          </span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-2">
           {tasks.length > 0 && (

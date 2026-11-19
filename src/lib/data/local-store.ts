@@ -18,8 +18,8 @@ import type { PlannerStore } from "./store";
 // Demo-mode store: in-memory, persisted to localStorage, seeded with sample
 // data. Applies the same rules as the SQL triggers, constraints and RPCs.
 
-// v5: week start setting (v4: nesting, promoting and undo). Older demo data is reseeded.
-const STORAGE_KEY = "daily-planner:demo:v5";
+// v6: work-days-only setting (v5: week start, v4: nesting, promoting and undo). Older demo data is reseeded.
+const STORAGE_KEY = "daily-planner:demo:v6";
 
 function assertPlacement(task: Pick<Task, "scheduled_date" | "list_id">) {
   if (!hasValidPlacement(task)) throw new Error("A task is either scheduled or in a list");

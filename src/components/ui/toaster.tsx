@@ -17,10 +17,10 @@ function ToastItem({ toast }: { toast: Toast }) {
     if (paused) return;
     const timer = window.setTimeout(
       () => dismissToast(toast.id),
-      toast.undoId === undefined ? DURATION_MS : UNDO_DURATION_MS,
+      toast.undoId === undefined && !toast.action ? DURATION_MS : UNDO_DURATION_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [paused, toast.id, toast.undoId, dismissToast]);
+  }, [paused, toast.id, toast.undoId, toast.action, dismissToast]);
 
   return (
     <div
@@ -43,6 +43,19 @@ function ToastItem({ toast }: { toast: Toast }) {
           className="shrink-0 rounded-lg px-2 py-1 font-medium text-done-ink hover:bg-accent-soft pointer-coarse:min-h-11 pointer-coarse:px-3"
         >
           Undo
+        </button>
+      )}
+      {toast.action && (
+        <button
+          type="button"
+          onClick={() => {
+            const run = toast.action?.run;
+            dismissToast(toast.id);
+            run?.();
+          }}
+          className="shrink-0 rounded-lg px-2 py-1 font-medium text-done-ink hover:bg-accent-soft pointer-coarse:min-h-11 pointer-coarse:px-3"
+        >
+          {toast.action.label}
         </button>
       )}
       <button

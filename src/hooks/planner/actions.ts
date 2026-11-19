@@ -27,7 +27,7 @@ import type {
   TaskPatch,
   UserSettings,
 } from "@/lib/types";
-import type { Action, PlannerState } from "./state";
+import type { Action, PlannerState, Toast } from "./state";
 import { createUndoStack } from "./undo";
 
 interface Deps {
@@ -80,6 +80,9 @@ export function createActions({ store, dispatch, get }: Deps) {
   /** Toasts dismiss themselves (the Toaster pauses the timer on hover and focus). */
   const notify = (message: string, undoId?: number) => {
     dispatch({ type: "toastAdded", toast: { id: ++toastId, message, undoId } });
+  };
+  const notifyAction = (message: string, action: NonNullable<Toast["action"]>) => {
+    dispatch({ type: "toastAdded", toast: { id: ++toastId, message, action } });
   };
   /** Puts a saved change on the Ctrl+Z stack; with `message` it also offers "Undo" in a toast. */
   const remember = (label: string, undo: () => Promise<void>, message?: string) => {
@@ -355,6 +358,8 @@ export function createActions({ store, dispatch, get }: Deps) {
 
   return {
     notify,
+    /** A toast with one button (e.g. "Show all days"). */
+    notifyAction,
     dismissToast: (id: number) => dispatch({ type: "toastDismissed", id }),
     /** Ctrl/Cmd+Z: reverts the newest change; resolves to false when there is nothing to undo. */
     undo: () => runUndo(undefined, true),

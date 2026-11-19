@@ -10,6 +10,8 @@ export interface Toast {
   message: string;
   /** Undo stack entry this toast's "Undo" button reverts. */
   undoId?: number;
+  /** A button next to the message; pressing it dismisses the toast and runs `run`. */
+  action?: { label: string; run: () => void };
 }
 
 /** At most two toasts; a new undoable toast replaces the previous one (its change stays on the Ctrl+Z stack). */

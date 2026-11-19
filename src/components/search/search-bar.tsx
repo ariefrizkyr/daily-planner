@@ -21,7 +21,7 @@ interface SearchBarProps {
 export function SearchBar({ query, filters, onQueryChange, compact = false }: SearchBarProps) {
   const { search, openTask, setActiveList } = usePlanner();
   const { lists, today } = usePlannerState();
-  const { scrollToDate, setMobileTab } = useView();
+  const { revealTaskDate, setMobileTab } = useView();
   const inputRef = useRef<HTMLInputElement>(null);
   const anchorRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(query !== "");
@@ -67,7 +67,7 @@ export function SearchBar({ query, filters, onQueryChange, compact = false }: Se
     setOpen(false);
     if (hit.scheduled_date) {
       setMobileTab("days");
-      scrollToDate(hit.scheduled_date);
+      revealTaskDate(hit.scheduled_date);
     } else if (hit.list_id) {
       setActiveList(hit.list_id);
       setMobileTab("lists");

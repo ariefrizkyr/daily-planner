@@ -47,6 +47,36 @@ export function nextWorkingDay(date: ISODate, workDays: number[]): ISODate {
   return addDays(date, 1);
 }
 
+// "Shown" weekdays: the ISO weekdays the day board renders (the work days when
+// "Show work days only" is on), or null when every day is shown.
+
+/** Whether the board renders `date`. */
+export function isShownDay(date: ISODate, shown: number[] | null): boolean {
+  return !shown || shown.includes(isoWeekday(date));
+}
+
+/** `date`, or the first later day the board renders. A week has every weekday, so it is at most 6 days on. */
+export function shownOnOrAfter(date: ISODate, shown: number[] | null): ISODate {
+  if (!shown) return date;
+  for (let i = 0; i < 7; i++) {
+    const next = addDays(date, i);
+    if (isShownDay(next, shown)) return next;
+  }
+  return date;
+}
+
+/** `date` moved by `count` rendered days (negative = back); `date` itself may be a hidden day. */
+export function addShownDays(date: ISODate, count: number, shown: number[] | null): ISODate {
+  if (!shown || !shown.some((d) => d >= 1 && d <= 7)) return addDays(date, count);
+  const direction = count < 0 ? -1 : 1;
+  let current = date;
+  for (let left = Math.abs(count); left > 0; ) {
+    current = addDays(current, direction);
+    if (isShownDay(current, shown)) left--;
+  }
+  return current;
+}
+
 export function dayOfMonth(date: ISODate): number {
   return toUtc(date).getUTCDate();
 }

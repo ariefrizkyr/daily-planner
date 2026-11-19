@@ -1,8 +1,9 @@
 "use client";
 
 import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
+import { usePlanner, usePlannerState, useShownWeekdays } from "@/hooks/planner/provider";
 import { replaceQuery } from "@/lib/browser";
+import { formatDay, isShownDay, shownOnOrAfter } from "@/lib/dates";
 import type { ISODate } from "@/lib/types";
 
 export type MobileTab = "lists" | "days";
@@ -29,7 +30,10 @@ interface ViewContextValue {
   visibleDate: ISODate | null;
   setVisibleDate: (date: ISODate) => void;
   scrollTarget: ScrollTarget | null;
+  /** Scrolls the board to `date`; a day hidden by "Show work days only" goes to the next visible day. */
   scrollToDate: (date: ISODate, smooth?: boolean) => void;
+  /** Like `scrollToDate` for a day holding a task the user asked for; on a hidden day it also offers "Show all days". */
+  revealTaskDate: (date: ISODate) => void;
   isDragging: boolean;
   setDragging: (dragging: boolean) => void;
 }
@@ -61,8 +65,9 @@ function writeFocusMode(on: boolean) {
 
 /** UI-only state shared by the top bar, board, list panel and mobile tabs. */
 export function ViewProvider({ children }: { children: ReactNode }) {
-  const { revealDate } = usePlanner();
+  const { revealDate, notifyAction, updateSettings } = usePlanner();
   const { today } = usePlannerState();
+  const shown = useShownWeekdays();
   const [mobileTab, setMobileTab] = useState<MobileTab>("days");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -78,10 +83,27 @@ export function ViewProvider({ children }: { children: ReactNode }) {
 
   const scrollToDate = useCallback(
     (date: ISODate, smooth = true) => {
-      setScrollTarget((prev) => ({ date, smooth, nonce: (prev?.nonce ?? 0) + 1 }));
-      void revealDate(date);
+      const target = shownOnOrAfter(date, shown);
+      setScrollTarget((prev) => ({ date: target, smooth, nonce: (prev?.nonce ?? 0) + 1 }));
+      void revealDate(target);
     },
-    [revealDate],
+    [revealDate, shown],
+  );
+
+  const revealTaskDate = useCallback(
+    (date: ISODate) => {
+      scrollToDate(date);
+      if (isShownDay(date, shown)) return;
+      notifyAction(`That task is on a hidden day (${formatDay(date, "EEE d MMM")})`, {
+        label: "Show all days",
+        run: () => {
+          void updateSettings({ work_days_only: false });
+          // The board lays out every day again, then scrolls to the day itself.
+          setScrollTarget((prev) => ({ date, smooth: true, nonce: (prev?.nonce ?? 0) + 1 }));
+        },
+      });
+    },
+    [scrollToDate, shown, notifyAction, updateSettings],
   );
 
   // Leaving focus lands on today's column, where the user just was.
@@ -111,6 +133,7 @@ export function ViewProvider({ children }: { children: ReactNode }) {
       setVisibleDate,
       scrollTarget,
       scrollToDate,
+      revealTaskDate,
       isDragging,
       setDragging,
     }),
@@ -124,6 +147,7 @@ export function ViewProvider({ children }: { children: ReactNode }) {
       visibleDate,
       scrollTarget,
       scrollToDate,
+      revealTaskDate,
       isDragging,
     ],
   );

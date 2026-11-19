@@ -1,17 +1,19 @@
 "use client";
 
 import { CalendarDays, ListTodo } from "lucide-react";
-import { usePlannerState } from "@/hooks/planner/provider";
-import { addDays, formatDay } from "@/lib/dates";
+import { usePlannerState, useShownWeekdays } from "@/hooks/planner/provider";
+import { addShownDays, formatDay, shownOnOrAfter } from "@/lib/dates";
 import { useView, type MobileTab } from "./view-context";
 
-/** Week strip above the single-column mobile day view. */
+/** Strip of seven days around the current one above the single-column mobile day view (hidden days are skipped). */
 export function DateStrip() {
   const { today } = usePlannerState();
   const { visibleDate, scrollToDate } = useView();
-  const current = visibleDate ?? today;
-  if (!current) return null;
-  const days = Array.from({ length: 7 }, (_, i) => addDays(current, i - 3));
+  const shown = useShownWeekdays();
+  const base = visibleDate ?? today;
+  if (!base) return null;
+  const current = shownOnOrAfter(base, shown);
+  const days = Array.from({ length: 7 }, (_, i) => addShownDays(current, i - 3, shown));
 
   return (
     <nav aria-label="Choose day" className="grid shrink-0 grid-cols-7 gap-1 border-b border-line px-2 py-1.5">

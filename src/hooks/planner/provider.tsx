@@ -3,8 +3,8 @@
 import { createContext, use, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { loadStore } from "@/lib/data";
 import { addDays, browserTimeZone, plannerToday, toWeekStart } from "@/lib/dates";
-import { containerOf, sortTasks, type ContainerId } from "@/lib/rules";
-import type { Task } from "@/lib/types";
+import { containerOf, dayContainer, sortTasks, type ContainerId } from "@/lib/rules";
+import type { ISODate, Task } from "@/lib/types";
 import { createActions, type PlannerActions } from "./actions";
 import { initialState, reducer, type Action, type PlannerState } from "./state";
 
@@ -142,6 +142,12 @@ export function useWeekStart(): number {
   return toWeekStart(usePlannerState().settings?.week_start);
 }
 
+/** The ISO weekdays the day board renders: the work days when "Show work days only" is on, otherwise null (all days). */
+export function useShownWeekdays(): number[] | null {
+  const settings = usePlannerState().settings;
+  return settings?.work_days_only ? settings.work_days : null;
+}
+
 export function usePlanner(): PlannerActions {
   const actions = use(ActionsContext);
   if (!actions) throw new Error("usePlanner must be used inside a ready PlannerProvider");
@@ -153,6 +159,12 @@ const EMPTY: Task[] = [];
 export function useContainerTasks(id: ContainerId): Task[] {
   const value = use(StateContext);
   return value?.byContainer.get(id) ?? EMPTY;
+}
+
+/** How many tasks (open and done) each of the given days holds, in the same order. */
+export function useDayTaskCounts(dates: ISODate[]): number[] {
+  const value = use(StateContext);
+  return dates.map((date) => value?.byContainer.get(dayContainer(date))?.length ?? 0);
 }
 
 export function useTask(id: string | null): Task | null {

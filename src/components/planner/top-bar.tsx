@@ -6,9 +6,9 @@ import { SearchBar } from "@/components/search/search-bar";
 import { useSearchState } from "@/components/search/use-search-state";
 import { Logo } from "@/components/logo";
 import { IconButton } from "@/components/ui/icon-button";
-import { usePlannerState, useWeekStart } from "@/hooks/planner/provider";
+import { usePlannerState, useShownWeekdays, useWeekStart } from "@/hooks/planner/provider";
 import { useIsMobile } from "@/hooks/use-media-query";
-import { addDays, startOfWeek } from "@/lib/dates";
+import { addDays, addShownDays, shownOnOrAfter, startOfWeek } from "@/lib/dates";
 import type { PlannerUser } from "@/lib/types";
 import { AccountMenu } from "./account-menu";
 import { useView } from "./view-context";
@@ -23,17 +23,21 @@ export function TopBar({ user }: { user: PlannerUser }) {
   const isMobile = useIsMobile();
   const weekStart = useWeekStart();
   const { query, filters, setQuery, setFilters } = useSearchState();
+  const shown = useShownWeekdays();
+  // Steps over the days the board hides.
   const step = (delta: number) => {
     const from = visibleDate ?? today;
-    if (from) scrollToDate(addDays(from, delta));
+    if (from) scrollToDate(addShownDays(from, delta, shown));
   };
 
-  // Week jumps put the week-start day in the left-most column. From mid-week, "previous" goes to that week's start.
+  // Week jumps put the week-start day in the left-most column (a hidden one lands on the week's first visible day,
+  // which `scrollToDate` resolves). From mid-week, "previous" goes to that week's start.
   const showWeek = (target: "this" | "prev" | "next") => {
     const anchor = target === "this" ? today : (visibleDate ?? today);
     if (!anchor) return;
     const start = startOfWeek(anchor, weekStart);
-    const date = target === "this" ? start : target === "next" ? addDays(start, 7) : anchor === start ? addDays(start, -7) : start;
+    const atStart = anchor === shownOnOrAfter(start, shown);
+    const date = target === "this" ? start : target === "next" ? addDays(start, 7) : atStart ? addDays(start, -7) : start;
     setMobileTab("days");
     scrollToDate(date);
   };

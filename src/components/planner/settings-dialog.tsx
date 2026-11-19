@@ -93,6 +93,18 @@ function SettingsPanel() {
                 onChange={(work_days) => updateSettings({ work_days })}
               />
             </div>
+            <Row
+              label="Show work days only"
+              hint="Hides your days off from the board. Their tasks stay, noted on the day before."
+            >
+              <input
+                type="checkbox"
+                aria-label="Show work days only"
+                checked={settings.work_days_only}
+                onChange={(e) => updateSettings({ work_days_only: e.target.checked })}
+                className={checkbox}
+              />
+            </Row>
             <Row label="Day ends at" hint="Night owl? Use e.g. 04:00 so late tasks still count as today.">
               <input
                 type="time"
