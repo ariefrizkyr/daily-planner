@@ -6,9 +6,9 @@ import { SearchBar } from "@/components/search/search-bar";
 import { useSearchState } from "@/components/search/use-search-state";
 import { Logo } from "@/components/logo";
 import { IconButton } from "@/components/ui/icon-button";
-import { usePlannerState } from "@/hooks/planner/provider";
+import { usePlannerState, useWeekStart } from "@/hooks/planner/provider";
 import { useIsMobile } from "@/hooks/use-media-query";
-import { addDays } from "@/lib/dates";
+import { addDays, startOfWeek } from "@/lib/dates";
 import type { PlannerUser } from "@/lib/types";
 import { AccountMenu } from "./account-menu";
 import { useView } from "./view-context";
@@ -21,10 +21,21 @@ export function TopBar({ user }: { user: PlannerUser }) {
   const view = useView();
   const { sidebarOpen, toggleSidebar, visibleDate, scrollToDate, setSettingsOpen, setMobileTab, setFocusMode } = view;
   const isMobile = useIsMobile();
+  const weekStart = useWeekStart();
   const { query, filters, setQuery, setFilters } = useSearchState();
   const step = (delta: number) => {
     const from = visibleDate ?? today;
     if (from) scrollToDate(addDays(from, delta));
+  };
+
+  // Week jumps put the week-start day in the left-most column. From mid-week, "previous" goes to that week's start.
+  const showWeek = (target: "this" | "prev" | "next") => {
+    const anchor = target === "this" ? today : (visibleDate ?? today);
+    if (!anchor) return;
+    const start = startOfWeek(anchor, weekStart);
+    const date = target === "this" ? start : target === "next" ? addDays(start, 7) : anchor === start ? addDays(start, -7) : start;
+    setMobileTab("days");
+    scrollToDate(date);
   };
 
   if (view.focusMode) {
@@ -63,6 +74,24 @@ export function TopBar({ user }: { user: PlannerUser }) {
       >
         Today
       </button>
+      {!isMobile && (
+        <div role="group" aria-label="Week" className="flex h-10 shrink-0 items-center rounded-xl border border-line">
+          <button
+            type="button"
+            onClick={() => showWeek("this")}
+            title="Show this week, starting on the first day of your week"
+            className="h-full rounded-l-[11px] px-3.5 text-sm text-ink hover:bg-card"
+          >
+            Week
+          </button>
+          <IconButton label="Previous week" onClick={() => showWeek("prev")} className="h-full rounded-none">
+            <ChevronLeft size={16} aria-hidden />
+          </IconButton>
+          <IconButton label="Next week" onClick={() => showWeek("next")} className="h-full rounded-l-none rounded-r-[11px]">
+            <ChevronRight size={16} aria-hidden />
+          </IconButton>
+        </div>
+      )}
       {/* Narrow phones navigate with the date strip and swipes instead. */}
       <IconButton label="Previous day" onClick={() => step(-1)} className="max-[419px]:hidden">
         <ChevronLeft size={18} aria-hidden />
