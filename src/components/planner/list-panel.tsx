@@ -1,6 +1,6 @@
 "use client";
 
-import { useContainerTasks, usePlannerState } from "@/hooks/planner/provider";
+import { useColumnItems, usePlannerState } from "@/hooks/planner/provider";
 import { listContainer } from "@/lib/rules";
 import { ListSwitcher } from "./list-switcher";
 import { QuickAdd } from "./quick-add";
@@ -12,7 +12,7 @@ export function ListPanel() {
   const listId = activeListId ?? lists[0]?.id ?? "";
   const list = lists.find((l) => l.id === listId);
   const containerId = listContainer(listId);
-  const tasks = useContainerTasks(containerId);
+  const items = useColumnItems(containerId);
 
   return (
     <aside aria-label="Lists" className="flex h-full w-full flex-col bg-panel px-3 md:w-[340px] md:border-r md:border-line md:px-4">
@@ -25,7 +25,7 @@ export function ListPanel() {
       <div className="-mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-1">
         <TaskDropList
           containerId={containerId}
-          tasks={tasks}
+          items={items}
           label={`${list?.name ?? "List"} tasks`}
           empty={
             <li className="list-none px-3 py-6 text-center text-sm text-ink-faint">

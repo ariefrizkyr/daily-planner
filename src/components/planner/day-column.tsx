@@ -1,7 +1,7 @@
 "use client";
 
 import { memo } from "react";
-import { useContainerTasks, useDayTaskCounts } from "@/hooks/planner/provider";
+import { useColumnItems, useDayItemCounts } from "@/hooks/planner/provider";
 import { formatDay } from "@/lib/dates";
 import { dayContainer } from "@/lib/rules";
 import type { ISODate } from "@/lib/types";
@@ -36,9 +36,10 @@ function hiddenSummary(dates: ISODate[], counts: number[]) {
 
 export const DayColumn = memo(function DayColumn({ date, isToday, isPast, isOffDay, hiddenAfter }: DayColumnProps) {
   const containerId = dayContainer(date);
-  const tasks = useContainerTasks(containerId);
-  const hidden = hiddenSummary(hiddenAfter, useDayTaskCounts(hiddenAfter));
-  const done = tasks.filter((t) => t.done).length;
+  // Tasks and the subtasks scheduled on this day, counted alike.
+  const items = useColumnItems(containerId);
+  const hidden = hiddenSummary(hiddenAfter, useDayItemCounts(hiddenAfter));
+  const done = items.filter((i) => i.done).length;
   const label = formatDay(date, "EEEE, MMMM d");
 
   return (
@@ -68,9 +69,9 @@ export const DayColumn = memo(function DayColumn({ date, isToday, isPast, isOffD
           </span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-2">
-          {tasks.length > 0 && (
-            <span className="text-xs tabular-nums text-ink-faint" aria-label={`${done} of ${tasks.length} done`}>
-              {done}/{tasks.length}
+          {items.length > 0 && (
+            <span className="text-xs tabular-nums text-ink-faint" aria-label={`${done} of ${items.length} done`}>
+              {done}/{items.length}
             </span>
           )}
           {isToday && <CloseDayButton />}
@@ -80,7 +81,7 @@ export const DayColumn = memo(function DayColumn({ date, isToday, isPast, isOffD
         <QuickAdd target={{ kind: "day", date }} label={`Add a task for ${label}`} />
       </div>
       <div className="-mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-1">
-        <TaskDropList containerId={containerId} tasks={tasks} label={`Tasks for ${label}`} />
+        <TaskDropList containerId={containerId} items={items} label={`Tasks for ${label}`} />
       </div>
     </section>
   );

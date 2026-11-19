@@ -1,6 +1,6 @@
 import { addDays, nextWorkingDay } from "./dates";
 import { positionAfterLast, POSITION_STEP } from "./position";
-import type { ISODate, RolloverResult, Subtask, Task, TaskPatch, UserSettings } from "./types";
+import type { ISODate, RolloverResult, Subtask, SubtaskPatch, Task, TaskPatch, UserSettings } from "./types";
 
 // Planner rules shared by the optimistic UI state and the local (demo) store.
 // The Supabase store gets the same behaviour from SQL triggers/RPCs.
@@ -27,15 +27,12 @@ export function hasValidPlacement(task: Pick<Task, "scheduled_date" | "list_id">
   return (task.scheduled_date === null) === (task.list_id !== null);
 }
 
-function byPosition(a: Task, b: Task): number {
-  return a.position - b.position || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
-}
-
-/** Display order: by position; optionally open tasks first. Done tasks never jump otherwise. */
-export function sortTasks(tasks: Task[], moveDoneToBottom: boolean): Task[] {
-  const sorted = [...tasks].sort(byPosition);
-  if (!moveDoneToBottom) return sorted;
-  return [...sorted.filter((t) => !t.done), ...sorted.filter((t) => t.done)];
+/** Positions of everything on `date`: tasks and scheduled subtasks share one order. */
+export function dayPositions(tasks: Task[], date: ISODate): number[] {
+  return tasks.flatMap((t) => [
+    ...(t.scheduled_date === date ? [t.position] : []),
+    ...t.subtasks.filter((s) => s.scheduled_date === date).map((s) => s.day_position),
+  ]);
 }
 
 /**
@@ -95,20 +92,65 @@ export function isMissedOccurrence(task: Task, today: ISODate): boolean {
 
 /** Repeating instances can't become subtasks (their series would lose an occurrence). */
 export const NEST_RECURRING_MESSAGE = "Repeating tasks can't become subtasks";
+/** Subtasks of repeating instances can't have a day of their own; mirrors `subtasks_check_schedule`. */
+export const REPEATING_SUBTASK_DATE_MESSAGE = "Subtasks of a repeating task can't have their own date";
 
 /**
- * Subtasks created by nesting `child` under `parent`: the child itself (title
- * and done state), then the child's own subtasks flattened in order, all
- * appended after the parent's existing ones. Mirrors the SQL `nest_task`.
+ * Subtasks created by nesting `child` under `parent`: the child itself (title,
+ * done state, notes, rollover count and, unless the parent repeats, its date,
+ * keeping its spot in the day), then the child's own subtasks flattened in
+ * order with their own notes and dates, all appended after the parent's
+ * existing ones. Mirrors the SQL `nest_task`.
  */
 export function planNest(parent: Task, child: Task, newId: () => string): Subtask[] {
   let position = positionAfterLast(parent.subtasks.map((s) => s.position));
   const own = [...child.subtasks].sort((a, b) => a.position - b.position);
-  return [{ title: child.title, done: child.done }, ...own].map(({ title, done }) => {
-    const subtask: Subtask = { id: newId(), task_id: parent.id, title, done, position };
+  const itself = { ...child, day_position: child.position };
+  return [itself, ...own].map((source) => {
+    const subtask: Subtask = {
+      id: newId(),
+      task_id: parent.id,
+      title: source.title,
+      done: source.done,
+      position,
+      notes: source.notes,
+      notes_text: source.notes_text,
+      scheduled_date: parent.recurrence_id ? null : source.scheduled_date,
+      day_position: source.day_position,
+      rolled_over_count: source.rolled_over_count,
+    };
     position += POSITION_STEP;
     return subtask;
   });
+}
+
+/**
+ * What "Complete parent when all subtasks are done" does to `parent` once its
+ * subtasks are as given: complete it when they are all done (at least one),
+ * or reopen it when `opened` (an open subtask was just added or unchecked) and
+ * it is done. Mirrors the SQL `apply_subtask_rule`.
+ */
+export function parentEffect(parent: Task, autoComplete: boolean, opened: boolean): "complete" | "reopen" | null {
+  if (!autoComplete) return null;
+  const open = parent.subtasks.filter((s) => !s.done).length;
+  if (!parent.done && parent.subtasks.length > 0 && open === 0) return "complete";
+  if (parent.done && opened && open > 0) return "reopen";
+  return null;
+}
+
+/** The patch `parentEffect` stands for: a completion (an unscheduled parent moves to today) or a reopen. */
+export function parentEffectPatch(
+  parent: Task,
+  effect: "complete" | "reopen",
+  today: ISODate,
+  todayPositions: number[],
+): TaskPatch {
+  return effect === "complete" ? completionPatch(parent, true, today, todayPositions) : { done: false, done_at: null };
+}
+
+/** "Don't allow completing a parent until its subtasks are done" holds this open task back. */
+export function completionBlocked(task: Task, settings: Pick<UserSettings, "require_subtasks_done"> | null): boolean {
+  return Boolean(settings?.require_subtasks_done) && !task.done && task.subtasks.some((s) => !s.done);
 }
 
 /** Sorted, unique ISO weekdays; mirrors the `work_days` trigger and check constraint. */
@@ -144,13 +186,21 @@ export function rolloverTarget(
 export interface RolloverPlan {
   result: RolloverResult;
   patches: { id: string; patch: TaskPatch }[];
+  subtaskPatches: { id: string; patch: SubtaskPatch }[];
   settingsPatch: Partial<UserSettings>;
+}
+
+/** "3 open tasks", or "12 open items" once scheduled subtasks are among them. */
+export function rolloverCountLabel(result: Pick<RolloverResult, "moved" | "moved_subtasks">): string {
+  const noun = result.moved_subtasks.length > 0 ? "item" : "task";
+  return `${result.moved} open ${noun}${result.moved === 1 ? "" : "s"}`;
 }
 
 /**
  * Same semantics as the SQL function `rollover_open_tasks`. Manual ("Close
  * day") closes today; automatic closes the ended days not closed by hand, at
- * most once per planner day and only when `auto_rollover` is on.
+ * most once per planner day and only when `auto_rollover` is on. Open
+ * scheduled subtasks move too (to the same day, or unscheduled for Brain Dump).
  */
 export function planRollover(
   tasks: Task[],
@@ -166,21 +216,17 @@ export function planRollover(
     manual ||
     (settings.auto_rollover && (settings.last_rollover_date === null || settings.last_rollover_date < today));
 
-  const candidates = runs
-    ? tasks.filter(
-        (t) =>
-          !t.done &&
-          t.recurrence_id === null &&
-          t.scheduled_date !== null &&
-          t.scheduled_date <= closing &&
-          (closedUntil === null || t.scheduled_date > closedUntil),
-      )
-    : [];
+  const closes = (date: ISODate | null): date is ISODate =>
+    date !== null && date <= closing && (closedUntil === null || date > closedUntil);
+  const candidates = runs ? tasks.filter((t) => !t.done && t.recurrence_id === null && closes(t.scheduled_date)) : [];
+  const subCandidates = runs ? tasks.flatMap((t) => t.subtasks.filter((s) => !s.done && closes(s.scheduled_date))) : [];
 
-  const fromDates = [...new Set(candidates.map((t) => t.scheduled_date as ISODate))].sort();
+  const fromDates = [
+    ...new Set([...candidates, ...subCandidates].map((item) => item.scheduled_date as ISODate)),
+  ].sort();
   return {
     result: {
-      moved: candidates.length,
+      moved: candidates.length + subCandidates.length,
       destination: settings.rollover_destination,
       to_date: target,
       from_dates: fromDates,
@@ -190,6 +236,12 @@ export function planRollover(
         list_id: t.list_id,
         position: t.position,
         rolled_over_count: t.rolled_over_count,
+      })),
+      moved_subtasks: subCandidates.map((s) => ({
+        id: s.id,
+        scheduled_date: s.scheduled_date,
+        day_position: s.day_position,
+        rolled_over_count: s.rolled_over_count,
       })),
       previous_settings: !runs
         ? {}
@@ -204,6 +256,10 @@ export function planRollover(
         list_id: target === null ? defaultListId : null,
         rolled_over_count: t.rolled_over_count + 1,
       },
+    })),
+    subtaskPatches: subCandidates.map((s) => ({
+      id: s.id,
+      patch: { scheduled_date: target, rolled_over_count: s.rolled_over_count + 1 },
     })),
     settingsPatch: !runs ? {} : manual ? { last_closed_date: today } : { last_rollover_date: today },
   };

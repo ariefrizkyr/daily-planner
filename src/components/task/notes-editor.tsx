@@ -3,7 +3,7 @@
 import Placeholder from "@tiptap/extension-placeholder";
 import { EditorContent, Extension, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
 import { isSafeLink, normalizeLink } from "@/lib/notes";
 import type { NotesDoc } from "@/lib/types";
@@ -31,9 +31,11 @@ const NotesShortcuts = Extension.create<{ onLink: () => void }>({
 interface NotesEditorProps {
   content: NotesDoc | null;
   onSave: (doc: NotesDoc) => void;
+  /** Accessible name of the editing area (several editors can be open in one dialog). */
+  label?: string;
 }
 
-export function NotesEditor({ content, onSave }: NotesEditorProps) {
+export function NotesEditor({ content, onSave, label = "Notes" }: NotesEditorProps) {
   const [linkOpen, setLinkOpen] = useState(false);
   const lastSynced = useRef(JSON.stringify(content ?? null));
   const save = useDebouncedCallback(onSave, SAVE_DELAY);
@@ -62,7 +64,7 @@ export function NotesEditor({ content, onSave }: NotesEditorProps) {
     ],
     content: content ?? "",
     editorProps: {
-      attributes: { class: "notes-content text-base md:text-[15px]", "aria-label": "Notes" },
+      attributes: { class: "notes-content text-base md:text-[15px]", "aria-label": label },
       // ⌘/Ctrl-click opens a link; a plain click places the caret for editing.
       handleClick: (_view, _pos, event) => {
         const anchor = (event.target as HTMLElement | null)?.closest("a");
@@ -105,6 +107,7 @@ function LinkInput({ editor, onClose }: { editor: Editor; onClose: () => void })
   const [currentHref] = useState(() => (editor.getAttributes("link").href as string | undefined) ?? "");
   const [value, setValue] = useState(currentHref);
   const [invalid, setInvalid] = useState(false);
+  const id = useId();
   const hasLink = editor.isActive("link");
 
   const finish = () => {
@@ -134,16 +137,16 @@ function LinkInput({ editor, onClose }: { editor: Editor; onClose: () => void })
       }}
       className="field-ring flex flex-wrap items-center gap-2 bg-bg px-2 py-0.5"
     >
-      <label htmlFor="notes-link" className="sr-only">
+      <label htmlFor={id} className="sr-only">
         Link URL
       </label>
       <input
-        id="notes-link"
+        id={id}
         autoFocus
         value={value}
         placeholder="Paste or type a link"
         aria-invalid={invalid}
-        aria-describedby={invalid ? "notes-link-error" : undefined}
+        aria-describedby={invalid ? `${id}-error` : undefined}
         onChange={(e) => {
           setValue(e.target.value);
           setInvalid(false);
@@ -182,7 +185,7 @@ function LinkInput({ editor, onClose }: { editor: Editor; onClose: () => void })
         Apply
       </button>
       {invalid && (
-        <p id="notes-link-error" className="w-full px-1 text-xs text-warn-ink">
+        <p id={`${id}-error`} className="w-full px-1 text-xs text-warn-ink">
           Use an http(s) or mailto link.
         </p>
       )}

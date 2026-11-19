@@ -2,7 +2,7 @@
 
 import { Lightbulb } from "lucide-react";
 import { useEffect } from "react";
-import { useContainerTasks, usePlannerState } from "@/hooks/planner/provider";
+import { useColumnItems, usePlannerState } from "@/hooks/planner/provider";
 import { hasOpenDialog, isTyping } from "@/lib/browser";
 import { formatDay } from "@/lib/dates";
 import { dayContainer } from "@/lib/rules";
@@ -36,8 +36,9 @@ export function FocusView() {
   const { setQuickDumpOpen } = useView();
   const date = today ?? "";
   const containerId = dayContainer(date);
-  const tasks = useContainerTasks(containerId);
-  const done = tasks.filter((t) => t.done).length;
+  // Today's tasks and the subtasks scheduled for today.
+  const items = useColumnItems(containerId);
+  const done = items.filter((i) => i.done).length;
   useFocusShortcuts();
 
   if (!today) return null;
@@ -51,9 +52,9 @@ export function FocusView() {
             <span className="font-semibold">Today</span> <span className="text-ink-faint">·</span>{" "}
             <span className="text-ink-muted">{formatDay(today, "EEE d MMM")}</span>
           </h2>
-          {tasks.length > 0 && (
-            <span className="text-sm tabular-nums text-ink-muted" aria-label={`${done} of ${tasks.length} done`}>
-              {done}/{tasks.length} done
+          {items.length > 0 && (
+            <span className="text-sm tabular-nums text-ink-muted" aria-label={`${done} of ${items.length} done`}>
+              {done}/{items.length} done
             </span>
           )}
           <span className="ml-auto">
@@ -79,7 +80,7 @@ export function FocusView() {
 
         <TaskDropList
           containerId={containerId}
-          tasks={tasks}
+          items={items}
           label={`Tasks for ${label}`}
           empty={
             <li className="list-none px-3 py-12 text-center text-sm text-ink-faint">

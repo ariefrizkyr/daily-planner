@@ -1,7 +1,15 @@
 import { addDays, DEFAULT_WEEK_START, isoWeekday } from "../dates";
 import { notesToText } from "../notes";
 import { POSITION_STEP } from "../position";
-import { DEFAULT_WORK_DAYS, type NotesDoc, type PlannerList, type Recurrence, type Task, type UserSettings } from "../types";
+import {
+  DEFAULT_WORK_DAYS,
+  type NotesDoc,
+  type PlannerList,
+  type Recurrence,
+  type Subtask,
+  type Task,
+  type UserSettings,
+} from "../types";
 
 export interface LocalData {
   lists: PlannerList[];
@@ -56,7 +64,22 @@ export function createSeed(today: string): LocalData {
       subtasks: (partial.subtasks ?? []).map((s, i) => ({ ...s, task_id: id, position: (i + 1) * POSITION_STEP })),
     };
   };
-  const sub = (id: string, title: string, done = false) => ({ id, task_id: "", title, done, position: 0 });
+  const sub = (id: string, title: string, done = false, extra: Partial<Subtask> = {}): Subtask => {
+    const notes = extra.notes ?? null;
+    return {
+      id,
+      task_id: "",
+      title,
+      done,
+      position: 0,
+      notes,
+      notes_text: notesToText(notes),
+      scheduled_date: null,
+      day_position: 0,
+      rolled_over_count: 0,
+      ...extra,
+    };
+  };
 
   const planNotes: NotesDoc = {
     type: "doc",
@@ -76,7 +99,22 @@ export function createSeed(today: string): LocalData {
   };
 
   const tasks: Task[] = [
-    task({ title: "Plan the garden beds", list_id: ids.brainDump }),
+    task({
+      title: "Plan the garden beds",
+      list_id: ids.brainDump,
+      subtasks: [
+        sub("sub-6", "Measure the beds", false, {
+          scheduled_date: addDays(today, -1),
+          day_position: 0.5 * POSITION_STEP,
+          rolled_over_count: 1,
+        }),
+        sub("sub-7", "Order seeds", false, {
+          notes: { type: "doc", content: [para(text("Tomatoes, basil, sweet peas."))] },
+          scheduled_date: today,
+          day_position: 100 * POSITION_STEP,
+        }),
+      ],
+    }),
     task({ title: "Look into a standing desk", list_id: ids.brainDump, notes: { type: "doc", content: [para(text("Budget around 400, needs a cable tray."))] } }),
     task({ title: "Call the dentist", list_id: ids.personal }),
     task({ title: "Read “The Overstory”", list_id: ids.reading }),
@@ -85,7 +123,15 @@ export function createSeed(today: string): LocalData {
       title: "Quarterly planning prep",
       scheduled_date: today,
       notes: planNotes,
-      subtasks: [sub("sub-1", "Collect metrics", true), sub("sub-2", "Book a room"), sub("sub-3", "Send invite")],
+      subtasks: [
+        sub("sub-1", "Collect metrics", true),
+        sub("sub-2", "Book a room", false, {
+          notes: { type: "doc", content: [para(text("Big room on the 3rd floor, needs a projector."))] },
+          scheduled_date: addDays(today, 1),
+          day_position: 0.5 * POSITION_STEP,
+        }),
+        sub("sub-3", "Send invite"),
+      ],
     }),
     task({ title: "Reply to Sam about the offsite", scheduled_date: today, done: true, done_at: now }),
     task({ title: "Pick up dry cleaning", scheduled_date: today }),
@@ -133,6 +179,8 @@ export function createSeed(today: string): LocalData {
     work_days: [...DEFAULT_WORK_DAYS],
     week_start: DEFAULT_WEEK_START,
     work_days_only: false,
+    auto_complete_parent: true,
+    require_subtasks_done: false,
     last_rollover_date: null,
     last_closed_date: null,
   };

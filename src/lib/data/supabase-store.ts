@@ -1,5 +1,6 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { toWeekStart } from "../dates";
+import { StoreError } from "../errors";
 import { createClient } from "../supabase/client";
 import { completionPatch } from "../rules";
 import {
@@ -18,13 +19,14 @@ import type { PlannerStore } from "./store";
 type Row = Record<string, unknown>;
 
 function must<T>(res: { data: T; error: PostgrestError | null }): NonNullable<T> {
-  if (res.error) throw new Error(res.error.message);
+  if (res.error) throw new StoreError(res.error.message, res.error.code);
   return res.data as NonNullable<T>;
 }
 
 const TASK_SELECT = "*, subtasks(*)";
 const LIST_COLUMNS = "id, name, emoji, color, is_default, position";
-const SUBTASK_COLUMNS = "id, task_id, title, done, position";
+const SUBTASK_COLUMNS =
+  "id, task_id, title, done, position, notes, notes_text, scheduled_date, day_position, rolled_over_count";
 const RECURRENCE_COLUMNS = "id, list_id, rrule, dtstart, until, exdates, title, notes, notes_text";
 
 function toList(row: Row): PlannerList {
@@ -45,6 +47,11 @@ function toSubtask(row: Row): Subtask {
     title: row.title as string,
     done: Boolean(row.done),
     position: Number(row.position),
+    notes: (row.notes as Subtask["notes"]) ?? null,
+    notes_text: (row.notes_text as string) ?? "",
+    scheduled_date: (row.scheduled_date as string | null) ?? null,
+    day_position: Number(row.day_position ?? 0),
+    rolled_over_count: Number(row.rolled_over_count ?? 0),
   };
 }
 
@@ -91,6 +98,8 @@ function toSettings(row: Row): UserSettings {
     work_days: ((row.work_days as number[] | null) ?? DEFAULT_WORK_DAYS).map(Number),
     week_start: toWeekStart(row.week_start),
     work_days_only: Boolean(row.work_days_only),
+    auto_complete_parent: Boolean(row.auto_complete_parent),
+    require_subtasks_done: Boolean(row.require_subtasks_done),
     last_rollover_date: (row.last_rollover_date as string | null) ?? null,
     last_closed_date: (row.last_closed_date as string | null) ?? null,
   };
@@ -126,13 +135,22 @@ export function createSupabaseStore(): PlannerStore {
     },
 
     async listTasks({ from, to, includeUnscheduled }) {
-      const [scheduled, unscheduled] = await Promise.all([
+      const [scheduled, unscheduled, dated] = await Promise.all([
         sb.from("tasks").select(TASK_SELECT).gte("scheduled_date", from).lte("scheduled_date", to),
         includeUnscheduled
           ? sb.from("tasks").select(TASK_SELECT).is("scheduled_date", null)
           : Promise.resolve({ data: [] as Row[], error: null }),
+        sb.from("subtasks").select("task_id").gte("scheduled_date", from).lte("scheduled_date", to),
       ]);
-      return [...must(scheduled), ...must(unscheduled)].map(toTask);
+      const rows = [...must(scheduled), ...must(unscheduled)];
+      // Scheduled subtasks show on their day even when the parent sits elsewhere: load those parents too.
+      const loaded = new Set(rows.map((r) => r.id as string));
+      const missing = [...new Set(must(dated).map((r) => r.task_id as string))].filter((id) => !loaded.has(id));
+      if (missing.length) rows.push(...must(await sb.from("tasks").select(TASK_SELECT).in("id", missing)));
+      return rows.map(toTask);
+    },
+    async getTask(id) {
+      return toTask(must(await sb.from("tasks").select(TASK_SELECT).eq("id", id).single()));
     },
     async createTask(input) {
       return toTask(must(await sb.from("tasks").insert(input).select(TASK_SELECT).single()));
@@ -145,32 +163,40 @@ export function createSupabaseStore(): PlannerStore {
       return store.updateTask(id, target);
     },
     async setTaskDone(id, done, today) {
-      const task = toTask(must(await sb.from("tasks").select(TASK_SELECT).eq("id", id).single()));
+      const task = await store.getTask(id);
       let todayPositions: number[] = [];
       if (done && task.scheduled_date === null) {
-        const rows = must(await sb.from("tasks").select("position").eq("scheduled_date", today));
-        todayPositions = rows.map((r) => Number(r.position));
+        const [tasks, subtasks] = await Promise.all([
+          sb.from("tasks").select("position").eq("scheduled_date", today),
+          sb.from("subtasks").select("day_position").eq("scheduled_date", today),
+        ]);
+        todayPositions = [
+          ...must(tasks).map((r) => Number(r.position)),
+          ...must(subtasks).map((r) => Number(r.day_position)),
+        ];
       }
       return store.updateTask(id, completionPatch(task, done, today, todayPositions));
     },
     async reorder(updates) {
       const results = await Promise.all(
-        updates.map(({ id, position }) => sb.from("tasks").update({ position }).eq("id", id)),
+        updates.map(({ kind, id, position }) =>
+          kind === "task"
+            ? sb.from("tasks").update({ position }).eq("id", id)
+            : sb.from("subtasks").update({ day_position: position }).eq("id", id),
+        ),
       );
       results.forEach((res) => must(res));
     },
     async deleteTask(id) {
       must(await sb.from("tasks").delete().eq("id", id));
     },
-    async nestTask(taskId, parentId, notes, notesText) {
-      const data = must(
-        await sb.rpc("nest_task", { p_task: taskId, p_parent: parentId, p_notes: notes, p_notes_text: notesText }),
-      ) as Row;
+    async nestTask(taskId, parentId) {
+      const data = must(await sb.rpc("nest_task", { p_task: taskId, p_parent: parentId })) as Row;
       return { subtasks: ((data.subtasks as Row[] | null) ?? []).map(toSubtask) };
     },
     async restoreTask(snapshot) {
       const id = must(await sb.rpc("restore_task", { p_snapshot: snapshot })) as string;
-      return toTask(must(await sb.from("tasks").select(TASK_SELECT).eq("id", id).single()));
+      return store.getTask(id);
     },
 
     async createSubtask(input) {
@@ -193,7 +219,7 @@ export function createSupabaseStore(): PlannerStore {
           p_position: position,
         }),
       ) as string;
-      return toTask(must(await sb.from("tasks").select(TASK_SELECT).eq("id", id).single()));
+      return store.getTask(id);
     },
     async moveSubtask(subtaskId, parentId, position) {
       must(await sb.rpc("move_subtask", { p_subtask: subtaskId, p_parent: parentId, p_position: position }));
@@ -244,12 +270,18 @@ export function createSupabaseStore(): PlannerStore {
         destination: data.destination as RolloverResult["destination"],
         to_date: (data.to_date as string | null) ?? null,
         from_dates: (data.from_dates as string[] | null) ?? [],
-        // Absent until migration 0004 is applied: the rollover then just can't be undone.
+        // Absent until migrations 0004 / 0007 are applied: the rollover then just can't be undone.
         moved_tasks: ((data.moved_tasks as Row[] | null) ?? []).map((r) => ({
           id: r.id as string,
           scheduled_date: (r.scheduled_date as string | null) ?? null,
           list_id: (r.list_id as string | null) ?? null,
           position: Number(r.position),
+          rolled_over_count: Number(r.rolled_over_count ?? 0),
+        })),
+        moved_subtasks: ((data.moved_subtasks as Row[] | null) ?? []).map((r) => ({
+          id: r.id as string,
+          scheduled_date: (r.scheduled_date as string | null) ?? null,
+          day_position: Number(r.day_position ?? 0),
           rolled_over_count: Number(r.rolled_over_count ?? 0),
         })),
         previous_settings: (data.previous_settings as RolloverResult["previous_settings"] | null) ?? {},
@@ -280,7 +312,14 @@ export function createSupabaseStore(): PlannerStore {
           scheduled_date: (r.scheduled_date as string | null) ?? null,
           done: Boolean(r.done),
           recurrence_id: (r.recurrence_id as string | null) ?? null,
-          subtask_titles: (r.subtask_titles as string[] | null) ?? [],
+          subtask: r.match_subtask_id
+            ? {
+                id: r.match_subtask_id as string,
+                title: r.match_subtask_title as string,
+                notes_text: (r.match_subtask_notes_text as string | null) ?? "",
+                scheduled_date: (r.match_subtask_date as string | null) ?? null,
+              }
+            : null,
         }),
       );
     },

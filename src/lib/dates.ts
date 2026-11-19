@@ -202,3 +202,12 @@ export function relativeDayLabel(date: ISODate, today: ISODate): string {
   if (diff === -1) return "Yesterday";
   return formatDay(date, diff > -7 && diff < 7 ? "EEE MMM d" : "MMM d, yyyy");
 }
+
+/** Compact day for chips and toasts: "Today", "Tomorrow", "Yesterday" or "Fri 21 Nov". */
+export function shortDayLabel(date: ISODate, today: ISODate | null): string {
+  const diff = today ? diffDays(date, today) : null;
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Tomorrow";
+  if (diff === -1) return "Yesterday";
+  return formatDay(date, "EEE d MMM");
+}

@@ -7,8 +7,8 @@ import { ListLabel } from "@/components/planner/list-label";
 import { useView } from "@/components/planner/view-context";
 import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
 import { isTyping } from "@/lib/browser";
-import { relativeDayLabel } from "@/lib/dates";
-import { hasActiveFilters, snippetFor } from "@/lib/search";
+import { relativeDayLabel, shortDayLabel } from "@/lib/dates";
+import { hasActiveFilters, revealedSubtask, snippetFor } from "@/lib/search";
 import type { SearchFilters, SearchHit } from "@/lib/types";
 
 interface SearchBarProps {
@@ -63,16 +63,20 @@ export function SearchBar({ query, filters, onQueryChange, compact = false }: Se
     };
   }, [active, key, query, filters, search]);
 
+  // A hit found through one of its subtasks scrolls to that subtask's own day (if it has one)
+  // and opens the parent with the subtask expanded.
   const reveal = (hit: SearchHit) => {
     setOpen(false);
-    if (hit.scheduled_date) {
+    const subtask = revealedSubtask(hit, query);
+    const date = subtask?.scheduled_date ?? hit.scheduled_date;
+    if (date) {
       setMobileTab("days");
-      revealTaskDate(hit.scheduled_date);
+      revealTaskDate(date);
     } else if (hit.list_id) {
       setActiveList(hit.list_id);
       setMobileTab("lists");
     }
-    openTask(hit.id);
+    openTask(hit.id, subtask?.id ?? null);
   };
 
   const hits = results?.hits ?? [];
@@ -157,7 +161,15 @@ export function SearchBar({ query, filters, onQueryChange, compact = false }: Se
             <ul className="flex flex-col">
               {hits.map((hit) => {
                 const snippet = snippetFor(hit, query);
+                const subtask = revealedSubtask(hit, query);
                 const list = hit.list_id ? lists.find((l) => l.id === hit.list_id) : undefined;
+                const marked = snippet && (
+                  <>
+                    {snippet.before}
+                    <mark className="rounded bg-accent-soft px-0.5 text-ink">{snippet.match}</mark>
+                    {snippet.after}
+                  </>
+                );
                 return (
                   <li key={hit.id}>
                     <button
@@ -170,12 +182,20 @@ export function SearchBar({ query, filters, onQueryChange, compact = false }: Se
                         <span className={`truncate ${hit.done ? "text-done-ink" : "text-ink"}`}>{hit.title}</span>
                         {hit.recurrence_id && <Repeat size={12} className="shrink-0 text-ink-faint" aria-label="Repeats" />}
                       </span>
-                      {snippet && (
+                      {subtask && (
+                        <span className="flex min-w-0 items-center gap-1.5 text-xs text-ink-muted">
+                          <span className="truncate">
+                            ↳ {snippet?.source === "subtask" ? marked : subtask.title}
+                          </span>
+                          {subtask.scheduled_date && (
+                            <span className="shrink-0 text-ink-faint">· {shortDayLabel(subtask.scheduled_date, today)}</span>
+                          )}
+                        </span>
+                      )}
+                      {snippet && snippet.source !== "subtask" && (
                         <span className="truncate text-xs text-ink-muted">
-                          {snippet.source === "subtask" && "Subtask: "}
-                          {snippet.before}
-                          <mark className="rounded bg-accent-soft px-0.5 text-ink">{snippet.match}</mark>
-                          {snippet.after}
+                          {snippet.source === "subtaskNotes" && "Subtask notes: "}
+                          {marked}
                         </span>
                       )}
                       <span className="flex items-center gap-2 text-xs text-ink-faint">

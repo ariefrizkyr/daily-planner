@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { Popover } from "@/components/ui/popover";
 import { usePlanner } from "@/hooks/planner/provider";
 import { formatDay } from "@/lib/dates";
+import { rolloverCountLabel } from "@/lib/rules";
 import type { RolloverDestination, RolloverResult } from "@/lib/types";
 
 const DESTINATION_HINT: Record<RolloverDestination, string> = {
@@ -15,7 +16,7 @@ const DESTINATION_HINT: Record<RolloverDestination, string> = {
 
 const secondary = "rounded-xl px-3 py-2 text-sm text-ink-muted hover:bg-card-hover hover:text-ink";
 
-/** "Close day" on today: previews (dry run) what will move, then confirms in place. */
+/** "Close day" on today: previews (dry run) what will move (tasks and scheduled subtasks), then confirms in place. */
 export function CloseDayButton() {
   const { previewCloseDay, closeDay, notify } = usePlanner();
   const anchorRef = useRef<HTMLButtonElement>(null);
@@ -57,21 +58,19 @@ export function CloseDayButton() {
       <Popover anchorRef={anchorRef} open={open} onClose={() => setOpen(false)} label="Close day" align="end" className="w-72">
         <div className="p-2">
           {!preview ? (
-            <p className="text-sm text-ink-muted">Checking open tasks…</p>
+            <p className="text-sm text-ink-muted">Checking open items…</p>
           ) : preview.moved === 0 ? (
             <p className="text-sm">All clear: nothing open to move.</p>
           ) : (
             <>
               <p className="text-sm">
-                <strong className="font-medium">
-                  {preview.moved} open {preview.moved === 1 ? "task" : "tasks"}
-                </strong>{" "}
+                <strong className="font-medium">{rolloverCountLabel(preview)}</strong>{" "}
                 → <strong className="font-medium">{where}</strong>{" "}
                 <span className="text-ink-muted">({DESTINATION_HINT[preview.destination]})</span>
               </p>
               {preview.from_dates.length > 1 && (
                 <p className="mt-1 text-xs text-ink-muted">
-                  Includes tasks from {preview.from_dates.length} days, starting {formatDay(preview.from_dates[0], "d MMM")}.
+                  Includes {preview.moved_subtasks.length > 0 ? "items" : "tasks"} from {preview.from_dates.length} days, starting {formatDay(preview.from_dates[0], "d MMM")}.
                 </p>
               )}
             </>

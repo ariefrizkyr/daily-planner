@@ -2,21 +2,20 @@
 
 import { useSortable } from "@dnd-kit/sortable";
 import { AlignLeft, ChevronRight, GripVertical, Repeat } from "lucide-react";
-import { useId, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent } from "react";
+import { useId, useState, type HTMLAttributes } from "react";
+import { RolloverBadge } from "@/components/task/item-chips";
 import { CheckButton } from "@/components/ui/check-button";
-import { isTempId } from "@/hooks/planner/actions";
+import { isTempId } from "@/hooks/planner/core";
 import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
 import { useSubtasksExpanded } from "@/hooks/use-subtasks-expanded";
 import type { DndData } from "@/lib/drop-intent";
-import { isMissedOccurrence, type ContainerId } from "@/lib/rules";
+import { SUBTASKS_OPEN_MESSAGE } from "@/lib/errors";
+import { completionBlocked, isMissedOccurrence, type ContainerId } from "@/lib/rules";
 import type { Task } from "@/lib/types";
 import { CardSubtasks } from "./card-subtasks";
 import { useDropMark } from "./drop-indicator";
-import { MoveMenu, type MoveMenuHandle } from "./move-menu";
-import { useView } from "./view-context";
-
-/** Fields and the subtask rows keep the browser's own context menu (spellcheck, paste, ...). */
-const NATIVE_MENU = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [data-native-menu]';
+import { MoveMenu } from "./move-menu";
+import { useCardContextMenu } from "./use-card-menu";
 
 interface TaskCardViewProps {
   task: Task;
@@ -28,47 +27,22 @@ interface TaskCardViewProps {
 
 export function TaskCardView({ task, overlay = false, handleRef, handleProps }: TaskCardViewProps) {
   const { toggleDone, openTask } = usePlanner();
-  const { today } = usePlannerState();
+  const { today, settings } = usePlannerState();
   const [expanded, toggleExpanded] = useSubtasksExpanded(task.id);
   const subtasksId = useId();
   const mark = useDropMark(task.id, !overlay);
-  const { isDragging } = useView();
-  const menuRef = useRef<MoveMenuHandle>(null);
+  const { menuRef, onContextMenu, onKeyDown } = useCardContextMenu();
   const [menuOpen, setMenuOpen] = useState(false);
-  // Some browsers also fire `contextmenu` for the menu key; remember when we opened it from the keyboard.
-  const keyMenuAt = useRef(-Infinity);
   const subtasksDone = task.subtasks.filter((s) => s.done).length;
   const missed = today ? isMissedOccurrence(task, today) : false;
   const pending = isTempId(task.id);
+  const blocked = completionBlocked(task, settings);
   const hasMeta = task.notes_text || task.subtasks.length || task.recurrence_id || missed || task.rolled_over_count > 0;
   const progress = (
     <span className={`tabular-nums ${subtasksDone === task.subtasks.length ? "text-done-ink" : ""}`}>
       {subtasksDone}/{task.subtasks.length}
     </span>
   );
-
-  // Right-click / menu key: the same quick menu as "⋯", at the pointer. Never while dragging or on touch
-  // (long-press belongs to the drag; "⋯" is the touch path), and fields keep the native menu.
-  const onContextMenu = (e: MouseEvent<HTMLDivElement>) => {
-    const target = e.target as Element;
-    // Portaled menu content also bubbles here through the React tree.
-    const menu = menuRef.current;
-    if (!menu || !e.currentTarget.contains(target) || target.closest(NATIVE_MENU)) return;
-    if ((e.nativeEvent as PointerEvent).pointerType === "touch") return;
-    e.preventDefault();
-    if (isDragging || e.timeStamp - keyMenuAt.current < 1000) return;
-    menu.openAt({ x: e.clientX, y: e.clientY });
-  };
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
-    const target = e.target as Element;
-    const menu = menuRef.current;
-    if (!menu || !e.currentTarget.contains(target) || target.closest(NATIVE_MENU)) return;
-    e.preventDefault();
-    if (isDragging) return;
-    keyMenuAt.current = e.timeStamp;
-    menu.openAt(null);
-  };
 
   // A drop in the middle of the card nests into it: a soft ring (muted when the dragged task can't nest).
   // The same ring tint marks the card whose menu is open.
@@ -114,6 +88,7 @@ export function TaskCardView({ task, overlay = false, handleRef, handleProps }: 
             checked={task.done}
             onToggle={() => !overlay && toggleDone(task.id)}
             label={task.done ? `Mark “${task.title}” as not done` : `Complete “${task.title}”`}
+            blocked={blocked ? SUBTASKS_OPEN_MESSAGE : undefined}
           />
         </div>
         <button
@@ -165,14 +140,7 @@ export function TaskCardView({ task, overlay = false, handleRef, handleProps }: 
             ))}
           {task.recurrence_id && <Repeat size={13} aria-label="Repeats" />}
           {missed && <span className="italic text-ink-faint">missed</span>}
-          {task.rolled_over_count > 0 && (
-            <span
-              title={`Rolled over ${task.rolled_over_count}×`}
-              className={task.rolled_over_count >= 3 ? "rounded-full bg-warn-soft px-1.5 text-warn-ink" : ""}
-            >
-              ↻ {task.rolled_over_count}
-            </span>
-          )}
+          <RolloverBadge count={task.rolled_over_count} />
         </div>
       ) : null}
       {!overlay && expanded && task.subtasks.length > 0 && <CardSubtasks task={task} id={subtasksId} />}

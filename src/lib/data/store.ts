@@ -1,7 +1,6 @@
 import type {
   ISODate,
   NestResult,
-  NotesDoc,
   PlannerList,
   Recurrence,
   RestoreSnapshot,
@@ -56,40 +55,48 @@ export interface PlannerStore {
   /** Deletes the list's (unscheduled) tasks; its repeat rules move to the default list. */
   deleteList(id: string): Promise<void>;
 
+  /** Also returns the parents of subtasks scheduled inside the window, wherever those parents are. */
   listTasks(query: TaskQuery): Promise<Task[]>;
+  getTask(id: string): Promise<Task>;
   createTask(input: NewTask): Promise<Task>;
   updateTask(id: string, patch: TaskPatch): Promise<Task>;
   /** Changes day/list/position. Moving a recurring instance off its date detaches it. */
   moveTask(id: string, target: Pick<Task, "scheduled_date" | "list_id" | "position">): Promise<Task>;
-  /** Completing an unscheduled task also schedules it for `today` (and takes it out of its list). */
+  /**
+   * Completing an unscheduled task also schedules it for `today` (and takes it out of its list).
+   * Rejects completing a task with open subtasks while `require_subtasks_done` is on.
+   */
   setTaskDone(id: string, done: boolean, today: ISODate): Promise<Task>;
-  /** Batch position update, used to rebalance a container. */
-  reorder(updates: { id: string; position: number }[]): Promise<void>;
+  /** Batch position update, used to rebalance a column (a subtask's `day_position` for subtask items). */
+  reorder(updates: { kind: "task" | "subtask"; id: string; position: number }[]): Promise<void>;
   deleteTask(id: string): Promise<void>;
   /**
-   * Atomically turns a task into a subtask of `parentId`: creates the subtask
-   * (title, done) and flattens the task's own subtasks after the parent's, sets
-   * the parent's notes when `notes` is given (the client merges them), and
-   * deletes the task. Rejects repeating tasks and nesting into itself.
+   * Atomically turns a task into a subtask of `parentId` (title, done, notes,
+   * rollover count and its date unless the parent repeats), flattens the task's
+   * own subtasks after it, and deletes the task. Rejects repeating tasks and
+   * nesting into itself. The auto-complete rule then runs once for the parent.
    */
-  nestTask(taskId: string, parentId: string, notes: NotesDoc | null, notesText: string | null): Promise<NestResult>;
+  nestTask(taskId: string, parentId: string): Promise<NestResult>;
   /** Re-inserts a deleted or nested task under its original id with its subtasks (undo). */
   restoreTask(snapshot: RestoreSnapshot): Promise<Task>;
 
+  // Subtask changes run the auto-complete rule for the parent (when the
+  // setting is on); the restore helpers don't.
   createSubtask(input: Pick<Subtask, "task_id" | "title" | "position">): Promise<Subtask>;
+  /** A date is rejected under a repeating instance. */
   updateSubtask(id: string, patch: SubtaskPatch): Promise<Subtask>;
   deleteSubtask(id: string): Promise<void>;
   /**
-   * Turns a subtask into a standalone task (same title and done state) on a
-   * day or in a list, and deletes the subtask. `target` follows the placement
-   * rule: a date means no list.
+   * Turns a subtask into a standalone task (title, done state, notes, rollover
+   * count) on a day or in a list, and deletes the subtask. `target` follows the
+   * placement rule: a date means no list.
    */
   promoteSubtask(
     subtaskId: string,
     target: Pick<Task, "scheduled_date" | "list_id">,
     position: number,
   ): Promise<Task>;
-  /** Moves a subtask to another task (or reorders it within its own). */
+  /** Moves a subtask to another task (or reorders it within its own); its date is dropped under a repeating instance. */
   moveSubtask(subtaskId: string, parentId: string, position: number): Promise<void>;
   /** Re-inserts a subtask under its original id, optionally deleting the task it was promoted to (undo). */
   restoreSubtask(subtask: Subtask, removeTaskId: string | null): Promise<void>;
@@ -110,7 +117,7 @@ export interface PlannerStore {
    * `dryRun` computes the result without changing anything.
    */
   rollover(options: { manual: boolean; dryRun: boolean }): Promise<RolloverResult>;
-  /** Puts the moved tasks and the rollover bookkeeping back (undo of a rollover). */
+  /** Puts the moved tasks, subtasks and the rollover bookkeeping back (undo of a rollover). */
   restoreRollover(snapshot: RolloverSnapshot): Promise<void>;
   search(query: string, filters: SearchFilters): Promise<SearchHit[]>;
 

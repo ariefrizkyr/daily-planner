@@ -22,28 +22,6 @@ export function notesToText(doc: NotesDoc | null | undefined): string {
   return lines.join("\n").trim();
 }
 
-/**
- * Notes of a task that becomes a subtask, appended to its new parent's notes:
- * a bold paragraph with the child's title, then the child's content. Returns
- * null when the child has no notes (nothing is added).
- */
-export function appendNestedNotes(
-  parent: NotesDoc | null,
-  childTitle: string,
-  child: NotesDoc | null,
-): { notes: NotesDoc; notes_text: string } | null {
-  if (!child || !notesToText(child)) return null;
-  const heading: NotesDoc = {
-    type: "paragraph",
-    content: [{ type: "text", text: childTitle, marks: [{ type: "bold" }] }],
-  };
-  const notes: NotesDoc = {
-    type: "doc",
-    content: [...structuredClone(parent?.content ?? []), heading, ...structuredClone(child.content ?? [])],
-  };
-  return { notes, notes_text: notesToText(notes) };
-}
-
 const SAFE_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 
 /** Accepts http(s)/mailto links; bare domains get https://. Anything else is rejected. */

@@ -29,6 +29,8 @@ export interface PlannerState {
   today: ISODate | null;
   activeListId: string | null;
   openTaskId: string | null;
+  /** The subtask the details open on (expanded and focused), e.g. from a subtask card or a search hit. */
+  openSubtaskId: string | null;
   toasts: Toast[];
 }
 
@@ -43,6 +45,7 @@ export const initialState: PlannerState = {
   today: null,
   activeListId: null,
   openTaskId: null,
+  openSubtaskId: null,
   toasts: [],
 };
 
@@ -70,7 +73,7 @@ export type Action =
   | { type: "rangeSet"; range: DateRange }
   | { type: "todaySet"; today: ISODate }
   | { type: "activeListSet"; id: string }
-  | { type: "taskOpened"; id: string | null }
+  | { type: "taskOpened"; id: string | null; subtaskId: string | null }
   | { type: "toastAdded"; toast: Toast }
   | { type: "toastDismissed"; id: number };
 
@@ -159,7 +162,7 @@ export function reducer(state: PlannerState, action: Action): PlannerState {
     case "activeListSet":
       return { ...state, activeListId: action.id };
     case "taskOpened":
-      return { ...state, openTaskId: action.id };
+      return { ...state, openTaskId: action.id, openSubtaskId: action.id ? action.subtaskId : null };
     case "toastAdded": {
       const kept = action.toast.undoId === undefined ? state.toasts : state.toasts.filter((t) => t.undoId === undefined);
       return { ...state, toasts: [...kept.slice(-(MAX_TOASTS - 1)), action.toast] };

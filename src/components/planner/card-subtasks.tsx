@@ -2,15 +2,20 @@
 
 import { SortableContext, useSortable } from "@dnd-kit/sortable";
 import { GripVertical } from "lucide-react";
+import { SubtaskChips } from "@/components/task/item-chips";
 import { CheckButton } from "@/components/ui/check-button";
-import { isTempId } from "@/hooks/planner/actions";
+import { isTempId } from "@/hooks/planner/core";
 import { usePlanner } from "@/hooks/planner/provider";
 import type { DndData } from "@/lib/drop-intent";
 import type { Subtask, Task } from "@/lib/types";
 import { noShift } from "./drop-collision";
 import { useDropMark } from "./drop-indicator";
 
-/** The subtask rows of a task card (shown when expanded). Drag one out to promote it, onto a card's middle to move it. */
+/**
+ * The subtask rows of a task card (shown when expanded). Drag a row out onto a
+ * day or the list panel to promote it, or, when it has its own day, to
+ * reschedule / unschedule it; onto a card's middle to move it there.
+ */
 export function CardSubtasks({ task, id }: { task: Task; id: string }) {
   return (
     <SortableContext id={`subtasks:${task.id}`} items={task.subtasks.map((s) => s.id)} strategy={noShift}>
@@ -29,7 +34,7 @@ function CardSubtaskRow({ parentId, subtask }: { parentId: string; subtask: Subt
   const mark = useDropMark(subtask.id);
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useSortable({
     id: subtask.id,
-    data: { type: "subtask", parentId } satisfies DndData,
+    data: { type: "subtask", parentId, scheduled: subtask.scheduled_date !== null } satisfies DndData,
     disabled: pending,
   });
 
@@ -57,13 +62,14 @@ function CardSubtaskRow({ parentId, subtask }: { parentId: string; subtask: Subt
       />
       <button
         type="button"
-        onClick={() => !pending && openTask(parentId)}
+        onClick={() => !pending && openTask(parentId, subtask.id)}
         className={`min-w-0 flex-1 break-words text-left text-[13px] leading-snug ${
           subtask.done ? "text-done-ink" : "text-ink-muted hover:text-ink"
         }`}
       >
         {subtask.title}
       </button>
+      <SubtaskChips subtask={subtask} />
       <button
         ref={setActivatorNodeRef}
         type="button"
@@ -77,7 +83,7 @@ function CardSubtaskRow({ parentId, subtask }: { parentId: string; subtask: Subt
   );
 }
 
-/** What follows the pointer while a subtask is dragged. */
+/** What follows the pointer while a subtask row is dragged. */
 export function SubtaskPreview({ subtask }: { subtask: Subtask }) {
   return (
     <div className="flex max-w-xs rotate-1 items-center gap-2.5 rounded-xl border border-line bg-card px-3 py-2 text-[13px] text-ink shadow-lift">

@@ -6,7 +6,8 @@ import { CheckButton } from "@/components/ui/check-button";
 import { IconButton } from "@/components/ui/icon-button";
 import { usePlanner, usePlannerState, useTask, useWeekStart } from "@/hooks/planner/provider";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
-import { isMissedOccurrence } from "@/lib/rules";
+import { SUBTASKS_OPEN_MESSAGE } from "@/lib/errors";
+import { completionBlocked, isMissedOccurrence } from "@/lib/rules";
 import { DEFAULT_WORK_DAYS, type Task } from "@/lib/types";
 import { DeleteSection } from "./delete-section";
 import { NotesEditor } from "./notes-editor";
@@ -20,13 +21,13 @@ import { TitleField } from "./title-field";
  * Popovers inside (date, lists) are portaled, so the scrolling body never clips them.
  */
 export function TaskDetails() {
-  const { openTaskId } = usePlannerState();
+  const { openTaskId, openSubtaskId } = usePlannerState();
   const task = useTask(openTaskId);
   if (!task) return null;
-  return <DetailsDialog key={task.id} task={task} />;
+  return <DetailsDialog key={task.id} task={task} focusSubtaskId={openSubtaskId} />;
 }
 
-function DetailsDialog({ task }: { task: Task }) {
+function DetailsDialog({ task, focusSubtaskId }: { task: Task; focusSubtaskId: string | null }) {
   const { openTask, toggleDone, updateTask, updateNotes, setRepeat, applyToFuture, deleteTask, moveTo } = usePlanner();
   const { recurrences, lists, today, settings } = usePlannerState();
   const weekStart = useWeekStart();
@@ -56,6 +57,7 @@ function DetailsDialog({ task }: { task: Task }) {
             checked={task.done}
             onToggle={() => toggleDone(task.id)}
             label={task.done ? "Mark as not done" : "Complete task"}
+            blocked={completionBlocked(task, settings) ? SUBTASKS_OPEN_MESSAGE : undefined}
           />
           <span className={`ml-2 text-sm ${task.done ? "text-done-ink" : "text-ink-muted"}`}>
             {task.done ? "Done" : "Open"}
@@ -155,7 +157,7 @@ function DetailsDialog({ task }: { task: Task }) {
             />
           </section>
 
-          <SubtaskList task={task} />
+          <SubtaskList task={task} focusId={focusSubtaskId} />
 
           <DeleteSection
             recurring={Boolean(recurrence)}

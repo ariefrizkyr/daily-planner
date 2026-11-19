@@ -1,10 +1,11 @@
 "use client";
 
 import { CalendarDays, ChevronLeft, CornerDownRight, MoreHorizontal, Sun, Sunrise, Trash2 } from "lucide-react";
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { DeleteSection } from "@/components/task/delete-section";
 import { DatePicker } from "@/components/ui/date-picker";
 import { IconButton } from "@/components/ui/icon-button";
+import { menuDangerItem, menuDivider, menuHeading, menuItem, menuItemMuted } from "@/components/ui/menu-items";
 import { Popover } from "@/components/ui/popover";
 import type { DeleteScope } from "@/hooks/planner/actions";
 import { usePlanner, usePlannerState, useWeekStart } from "@/hooks/planner/provider";
@@ -13,21 +14,11 @@ import type { ContainerTarget } from "@/lib/rules";
 import type { Task } from "@/lib/types";
 import { ListLabel } from "./list-label";
 import { NestPicker } from "./nest-picker";
-
-const itemBase =
-  "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[15px] transition-colors duration-150 pointer-coarse:min-h-11";
-const item = `${itemBase} text-ink hover:bg-card-hover`;
-const mutedItem = `${itemBase} text-ink-muted hover:bg-card-hover`;
-const ARM_MS = 3000;
-
-export interface MoveMenuHandle {
-  /** Open at a viewport point (right-click), or under the "⋯" button when null (keyboard). */
-  openAt: (point: { x: number; y: number } | null) => void;
-}
+import { useArmed, useCardMenu, type CardMenuHandle } from "./use-card-menu";
 
 interface MoveMenuProps {
   task: Task;
-  ref?: Ref<MoveMenuHandle>;
+  ref?: Ref<CardMenuHandle>;
   /** Lets the card show it is the menu's subject while it is open. */
   onOpenChange?: (open: boolean) => void;
 }
@@ -39,39 +30,18 @@ export function MoveMenu({ task, ref, onOpenChange }: MoveMenuProps) {
   const weekStart = useWeekStart();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const scopeRef = useRef<HTMLDivElement>(null);
-  const [open, setOpenState] = useState(false);
-  const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
-  const setOpen = (value: boolean) => {
-    setOpenState(value);
-    onOpenChange?.(value);
-  };
   const [view, setView] = useState<"menu" | "date" | "nest" | "deleteScope">("menu");
-  const [armed, setArmed] = useState(false);
+  const [armed, setArmed] = useArmed();
+  const { open, point, openAt, close } = useCardMenu(ref, onOpenChange, () => {
+    setView("menu");
+    setArmed(false);
+  });
   const recurring = Boolean(task.recurrence_id);
-
-  // An armed delete quietly reverts if the second tap doesn't come.
-  useEffect(() => {
-    if (!armed) return;
-    const timer = window.setTimeout(() => setArmed(false), ARM_MS);
-    return () => window.clearTimeout(timer);
-  }, [armed]);
 
   useEffect(() => {
     if (view === "deleteScope") scopeRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
   }, [view]);
 
-  const close = () => {
-    setOpen(false);
-    setView("menu");
-    setArmed(false);
-  };
-  const openAt = (at: { x: number; y: number } | null) => {
-    setView("menu");
-    setArmed(false);
-    setPoint(at);
-    setOpen(true);
-  };
-  useImperativeHandle(ref, () => ({ openAt }));
   const go = (target: ContainerTarget) => {
     close();
     void moveTo(task.id, target);
@@ -101,7 +71,7 @@ export function MoveMenu({ task, ref, onOpenChange }: MoveMenuProps) {
       <Popover anchorRef={anchorRef} open={open} onClose={close} label="Task actions" align="end" point={point} className="w-64">
         {view === "date" && today ? (
           <div>
-            <button type="button" className={mutedItem} onClick={() => setView("menu")}>
+            <button type="button" className={menuItemMuted} onClick={() => setView("menu")}>
               <ChevronLeft size={16} aria-hidden /> Back
             </button>
             <DatePicker
@@ -135,35 +105,35 @@ export function MoveMenu({ task, ref, onOpenChange }: MoveMenuProps) {
           </div>
         ) : (
           <div className="flex flex-col">
-            <p className="px-3 pb-1 pt-1.5 text-xs font-medium uppercase tracking-wide text-ink-faint">Move to</p>
+            <p className={menuHeading}>Move to</p>
             {today && (
               <>
-                <button type="button" className={item} onClick={() => go({ kind: "day", date: today })}>
+                <button type="button" className={menuItem} onClick={() => go({ kind: "day", date: today })}>
                   <Sun size={16} className="text-ink-muted" aria-hidden /> Today
                 </button>
-                <button type="button" className={item} onClick={() => go({ kind: "day", date: addDays(today, 1) })}>
+                <button type="button" className={menuItem} onClick={() => go({ kind: "day", date: addDays(today, 1) })}>
                   <Sunrise size={16} className="text-ink-muted" aria-hidden /> Tomorrow
                 </button>
               </>
             )}
-            <button type="button" className={item} onClick={() => setView("date")}>
+            <button type="button" className={menuItem} onClick={() => setView("date")}>
               <CalendarDays size={16} className="text-ink-muted" aria-hidden /> Pick a date…
             </button>
-            <div className="my-1 h-px bg-line" />
+            <div className={menuDivider} />
             {lists.map((list) => (
-              <button key={list.id} type="button" className={item} onClick={() => go({ kind: "list", listId: list.id })}>
+              <button key={list.id} type="button" className={menuItem} onClick={() => go({ kind: "list", listId: list.id })}>
                 <ListLabel list={list} />
               </button>
             ))}
-            <div className="my-1 h-px bg-line" />
+            <div className={menuDivider} />
             {!recurring && (
-              <button type="button" className={mutedItem} onClick={() => setView("nest")}>
+              <button type="button" className={menuItemMuted} onClick={() => setView("nest")}>
                 <CornerDownRight size={16} aria-hidden /> Make subtask of…
               </button>
             )}
             <button
               type="button"
-              className={mutedItem}
+              className={menuItemMuted}
               onClick={() => {
                 close();
                 openTask(task.id);
@@ -174,7 +144,7 @@ export function MoveMenu({ task, ref, onOpenChange }: MoveMenuProps) {
             <button
               type="button"
               aria-live="polite"
-              className={`${itemBase} text-danger-ink hover:bg-danger-soft ${armed ? "bg-danger-soft font-medium" : ""}`}
+              className={menuDangerItem(armed)}
               onClick={() => {
                 if (!armed) return setArmed(true);
                 setArmed(false);

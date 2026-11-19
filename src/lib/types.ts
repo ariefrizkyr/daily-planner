@@ -22,7 +22,15 @@ export interface Subtask {
   task_id: string;
   title: string;
   done: boolean;
+  /** Order inside its parent. */
   position: number;
+  notes: NotesDoc | null;
+  notes_text: string;
+  /** Its own day, independent of the parent's placement; never set under a repeating instance. */
+  scheduled_date: ISODate | null;
+  /** Order inside its day column, in the same float space as `Task.position`. */
+  day_position: number;
+  rolled_over_count: number;
 }
 
 export interface Task {
@@ -58,7 +66,12 @@ export type TaskPatch = Partial<
   >
 >;
 
-export type SubtaskPatch = Partial<Pick<Subtask, "title" | "done" | "position">>;
+export type SubtaskPatch = Partial<
+  Pick<
+    Subtask,
+    "title" | "done" | "position" | "notes" | "notes_text" | "scheduled_date" | "day_position" | "rolled_over_count"
+  >
+>;
 
 export interface Recurrence {
   id: string;
@@ -94,6 +107,10 @@ export interface UserSettings {
   week_start: number;
   /** Show only the work days on the day board; the other days' tasks stay (a note on the previous column). */
   work_days_only: boolean;
+  /** Completing the last open subtask completes the parent; an open subtask reopens a done parent. */
+  auto_complete_parent: boolean;
+  /** A task with open subtasks can't be completed. */
+  require_subtasks_done: boolean;
   /** Planner day of the last automatic rollover. */
   last_rollover_date: ISODate | null;
   /** Last day closed with "Close day"; automatic rollover leaves it and earlier days alone. */
@@ -112,7 +129,16 @@ export interface PreviousPlacement {
   rolled_over_count: number;
 }
 
+/** Where a scheduled subtask sat before a rollover moved it. */
+export interface PreviousSubtaskPlacement {
+  id: string;
+  scheduled_date: ISODate | null;
+  day_position: number;
+  rolled_over_count: number;
+}
+
 export interface RolloverResult {
+  /** Tasks and subtasks moved. */
   moved: number;
   destination: RolloverDestination;
   /** New date of the moved tasks, or null when they went to Brain Dump. */
@@ -120,6 +146,8 @@ export interface RolloverResult {
   from_dates: ISODate[];
   /** The moved tasks as they were before the rollover. */
   moved_tasks: PreviousPlacement[];
+  /** The moved scheduled subtasks as they were before the rollover. */
+  moved_subtasks: PreviousSubtaskPlacement[];
   /** The bookkeeping column the rollover changed, with its previous value (empty if nothing ran). */
   previous_settings: Partial<RolloverBookkeeping>;
 }
@@ -127,21 +155,24 @@ export interface RolloverResult {
 /** Everything `restoreRollover` needs to undo a rollover. */
 export interface RolloverSnapshot {
   tasks: PreviousPlacement[];
+  subtasks: PreviousSubtaskPlacement[];
   settings: Partial<RolloverBookkeeping>;
 }
+
+/** A task's completion and placement: what the auto-complete rule can change on a parent. */
+export type ParentState = Pick<Task, "done" | "done_at" | "scheduled_date" | "list_id" | "position">;
 
 /**
  * A task to re-insert under its original id (undo of delete / nest), with its
  * subtasks. `parent` additionally reverts a nest: the subtasks it created are
- * removed and, when present, the parent's notes are put back.
+ * removed and, when present, the parent's completion and placement are put back.
  */
 export interface RestoreSnapshot {
   task: Task;
   parent?: {
     id: string;
     remove_subtask_ids: string[];
-    notes?: NotesDoc | null;
-    notes_text?: string;
+    state?: ParentState;
   };
 }
 
@@ -170,7 +201,8 @@ export interface SearchHit {
   scheduled_date: ISODate | null;
   done: boolean;
   recurrence_id: string | null;
-  subtask_titles: string[];
+  /** The first subtask whose title or notes match (without a query: one scheduled inside the date filter). */
+  subtask: Pick<Subtask, "id" | "title" | "notes_text" | "scheduled_date"> | null;
 }
 
 export interface PlannerUser {

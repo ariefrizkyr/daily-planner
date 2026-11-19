@@ -156,6 +156,34 @@ function SettingsPanel() {
           </section>
 
           <section className="flex flex-col gap-4">
+            <h3 className="text-xs font-medium uppercase tracking-wide text-ink-faint">Subtasks</h3>
+            <Row
+              label="Complete parent when all subtasks are done"
+              hint="Unchecking a subtask, or adding a new one, reopens it."
+            >
+              <input
+                type="checkbox"
+                aria-label="Complete parent when all subtasks are done"
+                checked={settings.auto_complete_parent}
+                onChange={(e) => updateSettings({ auto_complete_parent: e.target.checked })}
+                className={checkbox}
+              />
+            </Row>
+            <Row
+              label="Don't allow completing a parent until its subtasks are done"
+              hint="Its check stays off while a subtask is open."
+            >
+              <input
+                type="checkbox"
+                aria-label="Don't allow completing a parent until its subtasks are done"
+                checked={settings.require_subtasks_done}
+                onChange={(e) => updateSettings({ require_subtasks_done: e.target.checked })}
+                className={checkbox}
+              />
+            </Row>
+          </section>
+
+          <section className="flex flex-col gap-4">
             <h3 className="text-xs font-medium uppercase tracking-wide text-ink-faint">Display</h3>
             <Row label="Move done tasks to the bottom" hint="Off keeps completed tasks where they were.">
               <input

@@ -1,9 +1,10 @@
 "use client";
 
 import { createContext, use, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { groupItems, type ColumnItem } from "@/lib/column-items";
 import { loadStore } from "@/lib/data";
 import { addDays, browserTimeZone, plannerToday, toWeekStart } from "@/lib/dates";
-import { containerOf, dayContainer, sortTasks, type ContainerId } from "@/lib/rules";
+import { dayContainer, type ContainerId } from "@/lib/rules";
 import type { ISODate, Task } from "@/lib/types";
 import { createActions, type PlannerActions } from "./actions";
 import { initialState, reducer, type Action, type PlannerState } from "./state";
@@ -29,7 +30,7 @@ function createStateContainer() {
 
 interface PlannerContextValue {
   state: PlannerState;
-  byContainer: Map<ContainerId, Task[]>;
+  byContainer: Map<ContainerId, ColumnItem[]>;
 }
 
 const StateContext = createContext<PlannerContextValue | null>(null);
@@ -110,17 +111,10 @@ export function PlannerProvider({ children, fallback }: { children: ReactNode; f
   }, [actions, container, timezone, rolloverTime]);
 
   const moveDoneToBottom = state.settings?.move_done_to_bottom ?? false;
-  const byContainer = useMemo(() => {
-    const groups = new Map<ContainerId, Task[]>();
-    for (const task of Object.values(state.tasks)) {
-      const key = containerOf(task);
-      const group = groups.get(key);
-      if (group) group.push(task);
-      else groups.set(key, [task]);
-    }
-    for (const [key, tasks] of groups) groups.set(key, sortTasks(tasks, moveDoneToBottom));
-    return groups;
-  }, [state.tasks, moveDoneToBottom]);
+  const byContainer = useMemo(
+    () => groupItems(Object.values(state.tasks), moveDoneToBottom),
+    [state.tasks, moveDoneToBottom],
+  );
 
   const value = useMemo(() => ({ state, byContainer }), [state, byContainer]);
 
@@ -154,15 +148,16 @@ export function usePlanner(): PlannerActions {
   return actions;
 }
 
-const EMPTY: Task[] = [];
+const EMPTY: ColumnItem[] = [];
 
-export function useContainerTasks(id: ContainerId): Task[] {
+/** A day's or list's items in display order: tasks, plus the subtasks scheduled on a day. */
+export function useColumnItems(id: ContainerId): ColumnItem[] {
   const value = use(StateContext);
   return value?.byContainer.get(id) ?? EMPTY;
 }
 
-/** How many tasks (open and done) each of the given days holds, in the same order. */
-export function useDayTaskCounts(dates: ISODate[]): number[] {
+/** How many items (tasks and scheduled subtasks, open and done) each of the given days holds, in the same order. */
+export function useDayItemCounts(dates: ISODate[]): number[] {
   const value = use(StateContext);
   return dates.map((date) => value?.byContainer.get(dayContainer(date))?.length ?? 0);
 }

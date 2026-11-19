@@ -1,6 +1,6 @@
 import { closestCorners, type ClientRect, type Collision, type CollisionDetection } from "@dnd-kit/core";
 import type { SortingStrategy } from "@dnd-kit/sortable";
-import { slotInColumn, zoneForPointer, type DndData, type DropIntent } from "@/lib/drop-intent";
+import { isCardData, slotInColumn, zoneForPointer, type CardData, type DndData, type DropIntent } from "@/lib/drop-intent";
 import type { ContainerId } from "@/lib/rules";
 
 /** Cards stay where they are while dragging: the drop indicator shows the target instead of shuffling the list. */
@@ -11,6 +11,8 @@ interface Entry {
   data: DndData;
   rect: ClientRect;
 }
+
+type CardEntry = Entry & { data: CardData };
 
 const contains = (rect: ClientRect, p: { x: number; y: number }) =>
   p.x >= rect.left && p.x <= rect.right && p.y >= rect.top && p.y <= rect.bottom;
@@ -26,16 +28,18 @@ export function intentOf(collisions: Collision[] | null): DropIntent | null {
  * Resolves what a drop would do and returns it as the single collision's
  * `data.intent`; no collision means "nothing" (the drop is cancelled).
  *
- * With a pointer, the card under it is split into zones (top = before, bottom =
- * after, middle = nest); between cards the column's slot is used. Keyboard
- * drags have no pointer: they only ever reorder (nesting has the ⋯ menu), by
- * the position of the dragged card, like a plain sortable list.
+ * With a pointer, the card under it is split into zones: a task card into top
+ * = before, bottom = after, middle = nest; a scheduled subtask's card into
+ * halves (it never takes a nest). Between cards the column's slot is used.
+ * Keyboard drags have no pointer: they only ever reorder (nesting has the ⋯
+ * menu), by the position of the dragged card, like a plain sortable list.
  */
 export const collisionDetection: CollisionDetection = (args) => {
   const { active, collisionRect, droppableContainers, droppableRects, pointerCoordinates: pointer } = args;
   const dragged = active.data.current as DndData | undefined;
   if (!dragged || dragged.type === "column") return [];
   const activeId = String(active.id);
+  const draggedParent = dragged.type === "subtask" || dragged.type === "subtaskCard" ? dragged.parentId : null;
 
   const entries: Entry[] = [];
   for (const container of droppableContainers) {
@@ -43,9 +47,8 @@ export const collisionDetection: CollisionDetection = (args) => {
     const rect = droppableRects.get(container.id);
     if (data && rect && rect.width > 0) entries.push({ id: String(container.id), data, rect });
   }
-  const cards = entries.filter((e) => e.data.type === "task");
-  const cardsOf = (containerId: string) =>
-    cards.filter((c) => c.data.type === "task" && c.data.containerId === containerId);
+  const cards = entries.filter((e): e is CardEntry => isCardData(e.data));
+  const cardsOf = (containerId: string) => cards.filter((c) => c.data.containerId === containerId);
 
   const slotIntent = (containerId: ContainerId, y: number): Collision[] => {
     const slot = slotInColumn(
@@ -57,12 +60,12 @@ export const collisionDetection: CollisionDetection = (args) => {
     return resolved(slot.kind === "end" ? containerId : slot.targetId, slot);
   };
 
-  const cardIntent = (card: Entry, y: number): Collision[] => {
-    if (card.data.type !== "task" || card.id === activeId) return [];
-    const zone = zoneForPointer(card.rect.top, card.rect.height, y);
+  const cardIntent = (card: CardEntry, y: number): Collision[] => {
+    if (card.id === activeId) return [];
+    const zone = zoneForPointer(card.rect.top, card.rect.height, y, card.data.type === "task");
     if (zone !== "nest") return resolved(card.id, { kind: zone, targetId: card.id, containerId: card.data.containerId });
     // A subtask dropped on its own parent is already there.
-    if (dragged.type === "subtask" && card.id === dragged.parentId) return [];
+    if (card.id === draggedParent) return [];
     return resolved(card.id, {
       kind: "nest",
       targetId: card.id,
@@ -106,16 +109,15 @@ export const collisionDetection: CollisionDetection = (args) => {
 
   const activeRect = entries.find((e) => e.id === activeId)?.rect;
   const sameList =
-    target.data.type === "subtask"
-      ? true
-      : dragged.type === "task" && target.data.type === "task" && target.data.containerId === dragged.containerId;
+    target.data.type === "subtask" ||
+    (isCardData(dragged) && isCardData(target.data) && target.data.containerId === dragged.containerId);
   // Within one list the dragged item takes the slot of the one it is over (moving down lands after it).
   const after = sameList && activeRect ? activeRect.top < target.rect.top : centre > target.rect.top + target.rect.height / 2;
 
   if (target.data.type === "subtask" && dragged.type === "subtask") {
     return resolved(target.id, { kind: after ? "subAfter" : "subBefore", targetId: target.id, parentId: dragged.parentId });
   }
-  if (target.data.type !== "task") return [];
+  if (!isCardData(target.data)) return [];
   return resolved(target.id, {
     kind: after ? "after" : "before",
     targetId: target.id,

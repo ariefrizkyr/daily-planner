@@ -18,32 +18,60 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Plus, X } from "lucide-react";
-import { useState } from "react";
+import { ChevronRight, GripVertical, Plus, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { CheckButton } from "@/components/ui/check-button";
-import { isTempId } from "@/hooks/planner/actions";
+import { isTempId } from "@/hooks/planner/core";
 import { usePlanner } from "@/hooks/planner/provider";
 import type { Subtask, Task } from "@/lib/types";
-import { PromoteMenu } from "./promote-menu";
+import { SubtaskChips } from "./item-chips";
+import { SubtaskPanel } from "./subtask-panel";
 
 const restrictToVerticalAxis: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
-function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
+interface SubtaskRowProps {
+  task: Task;
+  subtask: Subtask;
+  /** Opened from this subtask (its card, a search hit): start expanded with its title focused. */
+  focused: boolean;
+}
+
+/**
+ * A checklist row that expands in place to the subtask's notes, day and
+ * "Promote to task". Collapsed, a plain subtask is just its check and title;
+ * notes, a day or rollovers show as small marks.
+ */
+function SubtaskRow({ task, subtask, focused }: SubtaskRowProps) {
   const { updateSubtask, toggleSubtask, deleteSubtask, addSubtask } = usePlanner();
+  const taskId = task.id;
   // Enter opens a draft row below; `cursor` is the position the next one goes after.
   const [cursor, setCursor] = useState<number | null>(null);
   const [next, setNext] = useState("");
   const [draft, setDraft] = useState(subtask.title);
   const [synced, setSynced] = useState(subtask.title);
-  const [focused, setFocused] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [expanded, setExpanded] = useState(focused);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const pending = isTempId(subtask.id);
+  const panelId = `subtask-panel-${subtask.id}`;
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: subtask.id,
   });
 
-  if (subtask.title !== synced && !focused) {
+  if (subtask.title !== synced && !editing) {
     setSynced(subtask.title);
     setDraft(subtask.title);
   }
+
+  // After the dialog has taken focus (its effect runs after this one), move it to this row.
+  useEffect(() => {
+    if (!focused) return;
+    const frame = requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focused]);
 
   const commit = () => {
     const title = draft.trim();
@@ -77,12 +105,13 @@ function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
         Subtask title
       </label>
       <input
+        ref={inputRef}
         id={`subtask-${subtask.id}`}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
-        onFocus={() => setFocused(true)}
+        onFocus={() => setEditing(true)}
         onBlur={() => {
-          setFocused(false);
+          setEditing(false);
           commit();
         }}
         onKeyDown={(e) => {
@@ -91,11 +120,33 @@ function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
           commit();
           setCursor(subtask.position);
         }}
+        aria-invalid={!draft.trim()}
         className={`field-ring field-ring-quiet h-9 min-w-0 flex-1 bg-transparent px-2 text-base md:text-[15px] ${
           subtask.done ? "text-done-ink" : "text-ink"
         }`}
       />
-      {!isTempId(subtask.id) && <PromoteMenu taskId={taskId} subtask={subtask} />}
+      {!expanded && (
+        <span className="flex shrink-0 items-center gap-1.5">
+          <SubtaskChips subtask={subtask} />
+        </span>
+      )}
+      {!pending && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={expanded ? panelId : undefined}
+          aria-label={`${expanded ? "Hide" : "Show"} notes and date of “${subtask.title}”`}
+          title={expanded ? "Hide details" : "Notes, date, promote"}
+          onClick={() => setExpanded((v) => !v)}
+          className="rounded-lg p-2 text-ink-faint opacity-60 hover:text-ink group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
+        >
+          <ChevronRight
+            size={14}
+            aria-hidden
+            className={`transition-transform duration-150 ${expanded ? "rotate-90" : ""}`}
+          />
+        </button>
+      )}
       <button
         type="button"
         aria-label={`Delete “${subtask.title}”`}
@@ -104,6 +155,7 @@ function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
       >
         <X size={14} aria-hidden />
       </button>
+      {expanded && !pending && <SubtaskPanel id={panelId} task={task} subtask={subtask} />}
       {cursor !== null && (
         <div className="basis-full pl-8">
           <label className="sr-only" htmlFor={`after-${subtask.id}`}>
@@ -141,7 +193,8 @@ function SubtaskRow({ taskId, subtask }: { taskId: string; subtask: Subtask }) {
   );
 }
 
-export function SubtaskList({ task }: { task: Task }) {
+/** The details' subtasks. `focusId`: the subtask the dialog was opened on (expanded and focused). */
+export function SubtaskList({ task, focusId }: { task: Task; focusId: string | null }) {
   const { addSubtask, moveSubtask } = usePlanner();
   const [title, setTitle] = useState("");
   const sensors = useSensors(
@@ -171,7 +224,7 @@ export function SubtaskList({ task }: { task: Task }) {
         <SortableContext items={task.subtasks.map((s) => s.id)} strategy={verticalListSortingStrategy}>
           <ul className="flex flex-col">
             {task.subtasks.map((subtask) => (
-              <SubtaskRow key={subtask.id} taskId={task.id} subtask={subtask} />
+              <SubtaskRow key={subtask.id} task={task} subtask={subtask} focused={subtask.id === focusId} />
             ))}
           </ul>
         </SortableContext>

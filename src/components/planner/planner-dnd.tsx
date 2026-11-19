@@ -17,12 +17,14 @@ import {
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { usePlanner } from "@/hooks/planner/provider";
+import { subtaskKey } from "@/lib/column-items";
 import { orderWithIntent, type DndData, type DropIntent } from "@/lib/drop-intent";
 import { inContainer, NEST_RECURRING_MESSAGE, parseContainer } from "@/lib/rules";
 import type { Subtask, Task } from "@/lib/types";
 import { SubtaskPreview } from "./card-subtasks";
 import { collisionDetection, intentOf } from "./drop-collision";
 import { setDropIntent } from "./drop-indicator";
+import { SubtaskCardView } from "./subtask-card";
 import { TaskCardView } from "./task-card";
 import { useView } from "./view-context";
 
@@ -37,7 +39,10 @@ class MouseOrPenSensor extends PointerSensor {
   ];
 }
 
-type Dragged = { type: "task"; task: Task } | { type: "subtask"; subtask: Subtask; parentId: string };
+type Dragged =
+  | { type: "task"; task: Task }
+  | { type: "subtask"; subtask: Subtask; parent: Task }
+  | { type: "subtaskCard"; subtask: Subtask; parent: Task };
 
 /**
  * One drag-and-drop context for every task list (day columns, list panel,
@@ -45,6 +50,11 @@ type Dragged = { type: "task"; task: Task } | { type: "subtask"; subtask: Subtas
  * pointer position and arrives as an explicit intent (before / after / nest a
  * task, or append to a column); the same intent is drawn while dragging and
  * executed on drop.
+ *
+ * Subtasks: a row dragged out of its card is promoted to a task where it lands,
+ * unless it has its own day; then, like a scheduled subtask's card in a day
+ * column, it is rescheduled on a day or unscheduled on the list panel (staying
+ * under its parent). Onto the middle of another task card, either moves it there.
  */
 export function PlannerDnd({ children }: { children: ReactNode }) {
   const actions = usePlanner();
@@ -59,8 +69,7 @@ export function PlannerDnd({ children }: { children: ReactNode }) {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  const labelOf = (id: string | number) =>
-    actions.getTask(String(id))?.title ?? actions.getSubtask(String(id))?.subtask.title ?? "item";
+  const labelOf = (id: string | number) => actions.labelOf(String(id)) ?? "item";
   const describe = (intent: DropIntent | null): string => {
     if (!intent) return "no drop target";
     switch (intent.kind) {
@@ -93,10 +102,10 @@ export function PlannerDnd({ children }: { children: ReactNode }) {
   const onDragStart = ({ active }: DragStartEvent) => {
     lastIntent.current = null;
     const data = active.data.current as DndData | undefined;
-    if (data?.type === "subtask") {
-      const found = actions.getSubtask(String(active.id));
+    if (data?.type === "subtask" || data?.type === "subtaskCard") {
+      const found = actions.getSubtask(data.type === "subtask" ? String(active.id) : data.subtaskId);
       if (!found) return;
-      setDragged({ type: "subtask", subtask: found.subtask, parentId: found.task.id });
+      setDragged({ type: data.type, subtask: found.subtask, parent: found.task });
     } else {
       const task = actions.getTask(String(active.id));
       if (!task) return;
@@ -127,7 +136,8 @@ export function PlannerDnd({ children }: { children: ReactNode }) {
     void actions.commitPlacement(id, target, order);
   };
 
-  const dropSubtask = (id: string, parentId: string, intent: DropIntent) => {
+  /** A row from a card (`scheduled`: it has its own day) or a scheduled subtask's card. */
+  const dropSubtask = (id: string, parentId: string, scheduled: boolean, intent: DropIntent) => {
     switch (intent.kind) {
       case "subBefore":
       case "subAfter": {
@@ -145,8 +155,16 @@ export function PlannerDnd({ children }: { children: ReactNode }) {
       default: {
         const target = parseContainer(intent.containerId);
         if (!target) return;
-        const order = orderWithIntent(id, intent, actions.orderedIds(target));
-        void actions.promoteSubtask(parentId, id, target, order);
+        const key = subtaskKey(id);
+        const current = actions.orderedIds(target);
+        const order = orderWithIntent(key, intent, current);
+        if (!scheduled) {
+          void actions.promoteSubtask(parentId, id, target, order);
+        } else if (target.kind === "list") {
+          void actions.scheduleSubtask(parentId, id, null);
+        } else if (!current.includes(key) || order.join() !== current.join()) {
+          void actions.scheduleSubtask(parentId, id, target.date, order);
+        }
       }
     }
   };
@@ -156,7 +174,8 @@ export function PlannerDnd({ children }: { children: ReactNode }) {
     finish();
     const data = active.data.current as DndData | undefined;
     if (!intent || !data) return;
-    if (data.type === "subtask") dropSubtask(String(active.id), data.parentId, intent);
+    if (data.type === "subtask") dropSubtask(String(active.id), data.parentId, data.scheduled, intent);
+    else if (data.type === "subtaskCard") dropSubtask(data.subtaskId, data.parentId, true, intent);
     else dropTask(String(active.id), intent);
   };
 
@@ -176,6 +195,8 @@ export function PlannerDnd({ children }: { children: ReactNode }) {
       <DragOverlay>
         {dragged?.type === "task" ? (
           <TaskCardView task={dragged.task} overlay />
+        ) : dragged?.type === "subtaskCard" ? (
+          <SubtaskCardView subtask={dragged.subtask} parent={dragged.parent} overlay />
         ) : dragged ? (
           <SubtaskPreview subtask={dragged.subtask} />
         ) : null}
