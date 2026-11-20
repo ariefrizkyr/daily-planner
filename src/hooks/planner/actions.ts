@@ -48,6 +48,8 @@ export function createActions(deps: Deps) {
   const core = createCore(deps);
   const { store, dispatch, get, notify, remember, today, task, itemsIn, placeName, mutateTask, revertTask } = core;
   let extending: Promise<void> = Promise.resolve();
+  let refreshing: Promise<void> | null = null;
+  let refreshAgain = false;
 
   /** Positions on a day or in a list (tasks and scheduled subtasks), optionally without one item. */
   const positionsIn = (target: ContainerTarget, exceptKey?: string) => itemsIn(target, exceptKey).map((i) => i.position);
@@ -195,6 +197,35 @@ export function createActions(deps: Deps) {
       if (!range) return;
       await materialize(range.from, range.to);
       await core.reloadTasks();
+    },
+    /**
+     * Reloads the lists and the loaded window's tasks in place, for changes made
+     * elsewhere (the Mac app's quick capture, another device). No loading state;
+     * tasks still being saved and changes made meanwhile stay. A call while one
+     * runs shares it, plus one more pass for what changed since it started.
+     * Never rejects: a failed refresh waits for the next one.
+     */
+    refreshTasks(): Promise<void> {
+      if (refreshing) {
+        refreshAgain = true;
+        return refreshing;
+      }
+      refreshing = (async () => {
+        try {
+          do {
+            refreshAgain = false;
+            await store.refresh();
+            const before = get().lists;
+            const [lists] = await Promise.all([store.listLists(), core.reloadTasks()]);
+            dispatch({ type: "listsRefreshed", lists, before });
+          } while (refreshAgain);
+        } catch {
+          // Background work: no toast.
+        } finally {
+          refreshing = null;
+        }
+      })();
+      return refreshing;
     },
 
     /** Appends a task to a day or list; resolves to the saved task, or null on failure. */

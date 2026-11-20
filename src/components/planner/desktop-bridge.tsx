@@ -1,18 +1,27 @@
 "use client";
 
-import { useEffect, useEffectEvent } from "react";
-import { useColumnItems, usePlannerState, useWeekStart } from "@/hooks/planner/provider";
+import { useEffect, useEffectEvent, useRef } from "react";
+import { useColumnItems, usePlanner, usePlannerState, useWeekStart } from "@/hooks/planner/provider";
 import { hasOpenDialog } from "@/lib/browser";
 import { startOfWeek } from "@/lib/dates";
-import { isDesktop, onMenu, setBadge, type MenuAction } from "@/lib/desktop";
+import { isDesktop, onMenu, onTasksChanged, setBadge, type MenuAction } from "@/lib/desktop";
 import { dayContainer } from "@/lib/rules";
 import { useView } from "./view-context";
 
-/** Mac app only: today's open count on the Dock badge, and the native Go menu's actions. */
+/** The focus safety net reloads at most this often. */
+const REFRESH_EVERY_MS = 5_000;
+
+/**
+ * Mac app only: today's open count on the Dock badge, the native Go menu's
+ * actions, and reloading the planner when quick capture adds a task.
+ */
 export function DesktopBridge() {
   const { today } = usePlannerState();
   const weekStart = useWeekStart();
   const view = useView();
+  const { refreshTasks } = usePlanner();
+  const lastRefresh = useRef(0);
+  const heldBack = useRef(false);
   // Open tasks on today plus open subtasks scheduled for today ("today" is in the user's timezone).
   const open = useColumnItems(dayContainer(today ?? "")).filter((item) => !item.done).length;
 
@@ -40,6 +49,39 @@ export function DesktopBridge() {
   });
 
   useEffect(() => onMenu((action) => onAction(action)), []);
+
+  // Tasks added elsewhere (quick capture saves straight to the database): reload in place.
+  // Never mid-drag or under an open dialog; a held-back refresh runs on the next chance.
+  const refresh = useEffectEvent((force: boolean) => {
+    if (view.isDragging || hasOpenDialog()) {
+      heldBack.current = true;
+      return;
+    }
+    if (!force && !heldBack.current && Date.now() - lastRefresh.current < REFRESH_EVERY_MS) return;
+    heldBack.current = false;
+    lastRefresh.current = Date.now();
+    void refreshTasks();
+  });
+
+  useEffect(() => onTasksChanged(() => refresh(true)), []);
+
+  // Safety net: back in front (also after the window was hidden or the app in the background).
+  useEffect(() => {
+    if (!isDesktop()) return;
+    const onShown = () => {
+      if (document.visibilityState !== "hidden") refresh(false);
+    };
+    window.addEventListener("focus", onShown);
+    document.addEventListener("visibilitychange", onShown);
+    return () => {
+      window.removeEventListener("focus", onShown);
+      document.removeEventListener("visibilitychange", onShown);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!view.isDragging && heldBack.current) refresh(true);
+  }, [view.isDragging]);
 
   return null;
 }

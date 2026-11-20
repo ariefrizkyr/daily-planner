@@ -330,6 +330,9 @@ export function createSupabaseStore(): PlannerStore {
       );
     },
 
+    async refresh() {
+      // Nothing is cached: every read already sees other windows' writes.
+    },
     async signOut() {
       await sb.auth.signOut();
     },

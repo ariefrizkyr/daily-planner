@@ -4,7 +4,7 @@ import { Check } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { loadStore, type PlannerStore } from "@/lib/data";
 import { useIsDesktop } from "@/hooks/use-is-desktop";
-import { hideQuick } from "@/lib/desktop";
+import { hideQuick, notifyQuickSaved, onQuickShown } from "@/lib/desktop";
 import { positionAfterLast } from "@/lib/position";
 import { initialQuickList, rememberQuickList } from "@/lib/quick-dump";
 import type { PlannerList } from "@/lib/types";
@@ -54,9 +54,12 @@ export function QuickCapture() {
     };
     void refresh();
     window.addEventListener("focus", onFocus);
+    // The Mac app shows its panel without activating itself, so the page may not get `focus`.
+    const stopShown = onQuickShown(onFocus);
     return () => {
       cancelled = true;
       window.removeEventListener("focus", onFocus);
+      stopShown();
       window.clearTimeout(timerRef.current);
     };
   }, []);
@@ -81,6 +84,8 @@ export function QuickCapture() {
         scheduled_date: null,
         position: positionAfterLast(last === null ? [] : [last]),
       });
+      // The main window reloads its planner so the task shows there right away.
+      void notifyQuickSaved();
       setTitle("");
       setAdded(list.name);
       window.clearTimeout(timerRef.current);

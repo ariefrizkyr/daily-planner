@@ -1,6 +1,6 @@
 // Bridge to the DayDitto Mac app (a Tauri shell around this site). The app adds
 // `DayDitto-Desktop/<version>` to the user agent and injects `window.__TAURI__`;
-// it only lets this origin call the three commands below and listen to events.
+// it only lets this origin call the four commands below and listen to events.
 // Every helper is a no-op in a normal browser.
 
 interface TauriGlobal {
@@ -59,16 +59,19 @@ export function openExternal(url: string): Promise<boolean> {
   return invoke("open_external", { url });
 }
 
-/** Subscribes to native menu actions; returns the unsubscribe function. */
-export function onMenu(handler: (action: MenuAction) => void): () => void {
+/** Quick capture saved a task: the app tells the main window (`onTasksChanged`). */
+export function notifyQuickSaved(): Promise<boolean> {
+  return invoke("quick_saved");
+}
+
+/** Subscribes to an app event; returns the unsubscribe function. */
+function listen(event: string, handler: (payload: unknown) => void): () => void {
   const api = tauri();
   if (!api) return () => {};
   let unlisten: (() => void) | null = null;
   let disposed = false;
   api.event
-    .listen("menu", ({ payload }) => {
-      if (typeof payload === "string" && MENU_ACTIONS.includes(payload)) handler(payload as MenuAction);
-    })
+    .listen(event, ({ payload }) => handler(payload))
     .then((stop) => {
       if (disposed) stop();
       else unlisten = stop;
@@ -78,4 +81,21 @@ export function onMenu(handler: (action: MenuAction) => void): () => void {
     disposed = true;
     unlisten?.();
   };
+}
+
+/** Subscribes to native menu actions; returns the unsubscribe function. */
+export function onMenu(handler: (action: MenuAction) => void): () => void {
+  return listen("menu", (payload) => {
+    if (typeof payload === "string" && MENU_ACTIONS.includes(payload)) handler(payload as MenuAction);
+  });
+}
+
+/** Main window: a task was added elsewhere (quick capture). Returns the unsubscribe function. */
+export function onTasksChanged(handler: () => void): () => void {
+  return listen("tasks-changed", () => handler());
+}
+
+/** Quick capture window: it was just shown by the shortcut. Returns the unsubscribe function. */
+export function onQuickShown(handler: () => void): () => void {
+  return listen("quick-shown", () => handler());
 }

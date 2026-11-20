@@ -1,4 +1,5 @@
 import type { ISODate, PlannerList, Recurrence, Task, UserSettings } from "@/lib/types";
+import { isTempId } from "./core";
 
 export interface DateRange {
   from: ISODate;
@@ -61,6 +62,10 @@ export type Action =
   | { type: "loadFailed"; error: string }
   | { type: "tasksUpserted"; tasks: Task[] }
   | { type: "tasksReplaced"; tasks: Task[] }
+  /** A reload of the loaded window that started when the tasks were `before` (see `refreshed`). */
+  | { type: "tasksRefreshed"; tasks: Task[]; before: Record<string, Task> }
+  /** A reload of the lists that started when they were `before` (see `refreshed`). */
+  | { type: "listsRefreshed"; lists: PlannerList[]; before: PlannerList[] }
   | { type: "taskPatched"; id: string; patch: Partial<Task> }
   /** Server copy of a task; keeps local subtasks (they sync separately). */
   | { type: "taskSynced"; task: Task }
@@ -78,6 +83,38 @@ export type Action =
   | { type: "toastDismissed"; id: number };
 
 const byId = <T extends { id: string }>(items: T[]) => Object.fromEntries(items.map((i) => [i.id, i]));
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const hasTempSubtask = (task: Task) => task.subtasks.some((s) => isTempId(s.id));
+
+/**
+ * Merges a reload into what is shown: the server's copy, except items that
+ * changed, appeared or were deleted here while it loaded (kept as they are
+ * now), items still being saved (`pending`) and items equal to the server's
+ * (same object, so nothing re-renders). Null when nothing changed.
+ */
+function refreshed<T extends { id: string }>(
+  current: Record<string, T>,
+  before: Record<string, T>,
+  fresh: T[],
+  pending: (item: T) => boolean,
+): Record<string, T> | null {
+  const next: Record<string, T> = {};
+  for (const item of fresh) {
+    const local = current[item.id];
+    if (!local) {
+      if (!before[item.id]) next[item.id] = item;
+      continue;
+    }
+    next[item.id] = local !== before[item.id] || pending(local) || same(local, item) ? local : item;
+  }
+  for (const [id, local] of Object.entries(current)) {
+    if (!next[id] && (local !== before[id] || pending(local))) next[id] = local;
+  }
+  const ids = Object.keys(next);
+  const unchanged = ids.length === Object.keys(current).length && ids.every((id) => next[id] === current[id]);
+  return unchanged ? null : next;
+}
 
 export function reducer(state: PlannerState, action: Action): PlannerState {
   switch (action.type) {
@@ -100,6 +137,21 @@ export function reducer(state: PlannerState, action: Action): PlannerState {
       return { ...state, tasks: { ...state.tasks, ...byId(action.tasks) } };
     case "tasksReplaced":
       return { ...state, tasks: byId(action.tasks) };
+    case "tasksRefreshed": {
+      const pending = (t: Task) => isTempId(t.id) || hasTempSubtask(t);
+      const tasks = refreshed(state.tasks, action.before, action.tasks, pending);
+      if (!tasks) return state;
+      const closed = state.openTaskId && !tasks[state.openTaskId];
+      return { ...state, tasks, openTaskId: closed ? null : state.openTaskId };
+    }
+    case "listsRefreshed": {
+      const merged = refreshed(byId(state.lists), byId(action.before), action.lists, () => false);
+      if (!merged) return state;
+      const lists = Object.values(merged).sort((a, b) => a.position - b.position);
+      const kept = lists.some((l) => l.id === state.activeListId);
+      const fallback = lists.find((l) => l.is_default) ?? lists[0];
+      return { ...state, lists, activeListId: kept ? state.activeListId : (fallback?.id ?? null) };
+    }
     case "taskPatched": {
       const current = state.tasks[action.id];
       if (!current) return state;

@@ -36,14 +36,20 @@ function assertSubtaskDate(parent: Task, date: ISODate | null) {
   if (date && parent.recurrence_id) throw new Error(REPEATING_SUBTASK_DATE_MESSAGE);
 }
 
-function load(): LocalData {
+/** The saved demo data, or null when there is none (or it can't be read). */
+function read(): LocalData | null {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) return JSON.parse(raw) as LocalData;
   } catch {
-    // Corrupt or unavailable storage: fall back to a fresh seed.
+    // Corrupt or unavailable storage.
   }
-  return createSeed(plannerToday(browserTimeZone(), "00:00"));
+  return null;
+}
+
+/** The saved demo data, else a fresh seed. */
+function load(): LocalData {
+  return read() ?? createSeed(plannerToday(browserTimeZone(), "00:00"));
 }
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -449,6 +455,11 @@ export function createLocalStore(): PlannerStore {
         .slice(0, 50);
     },
 
+    async refresh() {
+      // Every change here is saved right away, so this only picks up another window's writes.
+      const stored = read();
+      if (stored) Object.assign(data, stored);
+    },
     async signOut() {
       window.localStorage.removeItem(STORAGE_KEY);
     },

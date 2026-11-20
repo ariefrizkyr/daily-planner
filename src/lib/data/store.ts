@@ -123,5 +123,7 @@ export interface PlannerStore {
   restoreRollover(snapshot: RolloverSnapshot): Promise<void>;
   search(query: string, filters: SearchFilters): Promise<SearchHit[]>;
 
+  /** Before reloading what another window may have changed: picks up its writes (nothing to do when every read hits the server). */
+  refresh(): Promise<void>;
   signOut(): Promise<void>;
 }

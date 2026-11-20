@@ -155,11 +155,16 @@ export function createCore({ store, dispatch, get }: Deps) {
     await mutateTask(before.id, patch, () => store.updateTask(before.id, patch));
   }
 
+  /** Reloads the loaded window; tasks still being saved and changes made here meanwhile stay. */
   async function reloadTasks() {
     const range = get().range;
     if (!range) return;
+    const before = get().tasks;
     const tasks = await store.listTasks({ ...range, includeUnscheduled: true });
-    dispatch({ type: "tasksReplaced", tasks });
+    // Re-anchored meanwhile (a far jump): that load is the fresher one.
+    const now = get().range;
+    if (!now || now.from > range.from || now.to < range.to) return;
+    dispatch({ type: "tasksRefreshed", tasks, before });
   }
 
   async function syncRecurrences() {
