@@ -56,6 +56,17 @@ The app then skips auth (the proxy doesn't gate, and a fake "Demo User" is shown
 
 `NEXT_PUBLIC_*` variables are inlined at build time. **A production build made without `NEXT_PUBLIC_DEMO_MODE=1` contains no demo code path**: the demo store is behind a dynamic import that's dead code in that build. Never set it on a real deployment.
 
+## Mac app
+
+**DayDitto for Mac** ([ariefrizkyr/dayditto-desktop](https://github.com/ariefrizkyr/dayditto-desktop)) is a thin Tauri 2 shell around this site: it shows a local splash (or "You're offline", retrying every 5 s), then loads `https://dayditto.prototypolab.com` in a WKWebView. All planner code stays here and ships with every deploy; the app only adds native bits. Its user agent ends in `DayDitto-Desktop/<version>`, and `src/lib/desktop.ts` wraps the bridge (`isDesktop()`, `setBadge(n)`, `hideQuick()`, `openExternal(url)` for https URLs, `onMenu(handler)`); every helper is a no-op in a browser. The app grants this origin only those three commands plus listening to events.
+
+- **Sign-in**: Google refuses embedded webviews. In the app the Google button calls `signInWithOAuth` with `redirectTo: "dayditto://auth/callback"` and `skipBrowserRedirect: true` (the PKCE verifier cookie is set in the app's webview), opens the returned URL in the system browser and shows "Finish signing in in your browser…" (Cancel / Try again). Google → Supabase → `dayditto://auth/callback?code=…`; macOS hands the link to the app, which opens `/auth/callback?code=…` in its main window, and the existing route exchanges the code and redirects to `/`. Supabase's redirect allow-list must contain `dayditto://auth/callback`.
+- **`/quick`**: the page behind the app's global shortcut (⌃⌥D, a small transparent always-on-top window). A transparent page with one card: a title field (autofocus, required), a list picker (Brain Dump by default, the last pick shared with the in-app Quick dump via localStorage) and Save. Enter saves an **unscheduled** task at the end of that list (never on today), shows "Added to <list>" for ~700 ms and hides the window; ⌘/Ctrl+Enter saves and stays; Esc hides it. It loads only the lists and creates the task through the store (`lastListPosition` + `createTask`), not the planner provider. The session is read in an async server component inside `<Suspense>` like `/`; signed out it shows "Open DayDitto to sign in" instead of redirecting (the proxy lets `/quick` through). It also works in a browser tab, where Esc just clears the field.
+- **Dock badge**: `DesktopBridge` (mounted in the planner shell) sets the badge to today's open items (open tasks on today plus open subtasks scheduled today, in the user's timezone); 0, sign-out and unmount clear it.
+- **Menu**: the app's Go menu sends `today`, `week`, `focus` (toggles Focus mode), `quick-dump` (the in-app Quick dump) and `settings`; `DesktopBridge` maps them onto the view actions.
+- **Downloads and updates** (public routes): `/download` is the "DayDitto for Mac" page (linked from the login page and the account menu, hidden inside the app); `/download/mac` redirects (302) to the latest release's `.dmg` from the GitHub API (cached ~5 min), or to the releases page if that fails; `/desktop/latest.json` redirects (307) to the latest release's `latest.json`. That last URL is baked into shipped apps as the updater endpoint, so hosting can move without breaking them.
+- **Installable web app**: `src/app/manifest.ts` (standalone, DayDitto icons in `public/icons/`, maskable included) and `appleWebApp` metadata, so Chrome/Edge can install it and Safari can add it to the Dock. There is no service worker; it's online only.
+
 ## Architecture
 
 ```
@@ -64,8 +75,12 @@ src/
   app/
     page.tsx                  sync page: <Suspense> around PlannerGate
     planner-gate.tsx          async server component: reads the session, renders the client app
-    login/                    Google sign-in
+    login/                    Google sign-in (browser redirect, or the system browser in the Mac app)
     auth/callback/route.ts    exchangeCodeForSession
+    quick/                    quick capture page for the Mac app's shortcut window
+    download/                 "DayDitto for Mac" page, /download/mac → latest DMG
+    desktop/latest.json/      updater endpoint → GitHub release
+    manifest.ts               web app manifest
   lib/
     supabase/{client,server}.ts   browser / server Supabase clients (never shared)
     data/store.ts             PlannerStore interface (the only data-access API)
@@ -78,6 +93,7 @@ src/
     dates.ts                  calendar-day math in the user's timezone
     recurrence.ts             repeat config ↔ RRULE, occurrences (rrule lib)
     search.ts, notes.ts, position.ts, browser.ts (URL/keyboard helpers)
+    desktop.ts                Mac app bridge (no-ops in a browser); quick-dump.ts (last Quick dump list)
   hooks/planner/              client state: reducer + external store, provider, optimistic actions
                               (core.ts shared helpers, actions.ts tasks/lists/settings, subtask-actions.ts)
   components/

@@ -7,6 +7,7 @@ import { useUndoShortcut } from "@/hooks/planner/use-undo-shortcut";
 import { useIsMobile } from "@/hooks/use-media-query";
 import type { PlannerUser } from "@/lib/types";
 import { DaysBoard } from "./days-board";
+import { DesktopBridge } from "./desktop-bridge";
 import { FocusView } from "./focus-view";
 import { ListPanel } from "./list-panel";
 import { DateStrip, MobileTabBar } from "./mobile-nav";
@@ -56,6 +57,7 @@ function PlannerShell({ user }: { user: PlannerUser }) {
       <SettingsDialog />
       <QuickDumpDialog />
       <Toaster />
+      <DesktopBridge />
     </div>
   );
 }

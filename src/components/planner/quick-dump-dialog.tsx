@@ -4,25 +4,8 @@ import { Lightbulb } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
+import { initialQuickList, rememberQuickList } from "@/lib/quick-dump";
 import { useView } from "./view-context";
-
-const LAST_LIST_KEY = "daily-planner:quick-dump-list";
-
-function readLastList(): string | null {
-  try {
-    return window.localStorage.getItem(LAST_LIST_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function rememberList(id: string) {
-  try {
-    window.localStorage.setItem(LAST_LIST_KEY, id);
-  } catch {
-    // Storage unavailable: Brain Dump stays the default.
-  }
-}
 
 /** Quick dump: files a thought as an unscheduled task in a list, never on today. */
 export function QuickDumpDialog() {
@@ -39,10 +22,7 @@ function QuickDumpPanel() {
   const titleId = useId();
   const [title, setTitle] = useState("");
   const [missingTitle, setMissingTitle] = useState(false);
-  const [listId, setListId] = useState(() => {
-    const last = readLastList();
-    return lists.some((l) => l.id === last) ? last : (lists.find((l) => l.is_default)?.id ?? lists[0]?.id);
-  });
+  const [listId, setListId] = useState(() => initialQuickList(lists));
   const close = useCallback(() => setQuickDumpOpen(false), [setQuickDumpOpen]);
   useFocusTrap(panelRef, true, close);
   // After the trap has recorded what to restore focus to.
@@ -115,7 +95,7 @@ function QuickDumpPanel() {
               value={listId ?? ""}
               onChange={(e) => {
                 setListId(e.target.value);
-                rememberList(e.target.value);
+                rememberQuickList(e.target.value);
               }}
               className="field min-w-0 flex-1"
             >

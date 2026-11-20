@@ -155,6 +155,12 @@ export function createSupabaseStore(): PlannerStore {
     async createTask(input) {
       return toTask(must(await sb.from("tasks").insert(input).select(TASK_SELECT).single()));
     },
+    async lastListPosition(listId) {
+      const rows = must(
+        await sb.from("tasks").select("position").eq("list_id", listId).order("position", { ascending: false }).limit(1),
+      );
+      return rows.length ? Number(rows[0].position) : null;
+    },
     async updateTask(id, patch) {
       return toTask(must(await sb.from("tasks").update(patch).eq("id", id).select(TASK_SELECT).single()));
     },

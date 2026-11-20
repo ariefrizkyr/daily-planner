@@ -1,32 +1,70 @@
 "use client";
 
 import { useState } from "react";
+import { useIsDesktop } from "@/hooks/use-is-desktop";
+import { openExternal } from "@/lib/desktop";
 import { createClient } from "@/lib/supabase/client";
 
+// Google blocks sign-in inside embedded webviews, so the Mac app signs in through the system
+// browser: Supabase sends the browser back to dayditto://auth/callback?code=…, and the app opens
+// /auth/callback?code=… in this webview, where the PKCE verifier cookie was set.
+const DESKTOP_REDIRECT = "dayditto://auth/callback";
+
 export function GoogleSignInButton() {
+  const desktop = useIsDesktop();
   const [pending, setPending] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const signIn = async () => {
     setPending(true);
     setError(null);
-    const { error: authError } = await createClient().auth.signInWithOAuth({
+    const { data, error: authError } = await createClient().auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
+      options: desktop
+        ? { redirectTo: DESKTOP_REDIRECT, skipBrowserRedirect: true }
+        : { redirectTo: `${window.location.origin}/auth/callback` },
     });
-    // On success the browser is already navigating to Google.
-    if (authError) {
-      setError(authError.message);
-      setPending(false);
-    }
+    if (authError) setError(authError.message);
+    // In the browser, success means it is already navigating to Google.
+    else if (!desktop) return;
+    else if (data.url && (await openExternal(data.url))) setWaiting(true);
+    else setError("Couldn't open your browser. Try again.");
+    setPending(false);
   };
+
+  if (waiting) {
+    return (
+      <div role="status" className="flex flex-col gap-3">
+        <p className="text-[15px] font-medium">Finish signing in in your browser…</p>
+        <p className="text-sm text-ink-muted">DayDitto opens again by itself once you’re signed in.</p>
+        <div className="mt-1 flex gap-2">
+          <button
+            type="button"
+            onClick={() => setWaiting(false)}
+            className="flex h-11 flex-1 items-center justify-center rounded-2xl text-[15px] text-ink-muted transition-colors duration-150 hover:bg-card-hover hover:text-ink"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={signIn}
+            disabled={pending}
+            className="flex h-11 flex-1 items-center justify-center rounded-2xl border border-line bg-bg text-[15px] font-medium text-ink transition-colors duration-150 hover:bg-card-hover disabled:opacity-60"
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-3">
       <button
         type="button"
         onClick={signIn}
-        disabled={pending}
+        disabled={pending || desktop === null}
         className="flex h-12 items-center justify-center gap-3 rounded-2xl border border-line bg-bg text-[15px] font-medium text-ink transition-colors duration-150 hover:bg-card-hover disabled:opacity-60"
       >
         <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden>
@@ -35,7 +73,7 @@ export function GoogleSignInButton() {
           <path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z" />
           <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.8l-7.9 6.1C6.6 42.6 14.6 48 24 48z" />
         </svg>
-        {pending ? "Redirecting…" : "Continue with Google"}
+        {pending ? (desktop ? "Opening your browser…" : "Redirecting…") : "Continue with Google"}
       </button>
       {error && (
         <p role="alert" className="text-sm text-warn-ink">

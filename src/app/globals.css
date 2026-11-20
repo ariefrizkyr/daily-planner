@@ -149,6 +149,12 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* /quick floats a card in the Mac app's transparent capture window. */
+html:has(.quick-root),
+html:has(.quick-root) body {
+  background: transparent;
+}
+
 /* Fallback for buttons, links, tabs, chips, checkboxes and drag handles: a soft
    outline hugging the element's own rounded corners, never offset into a gap.
    Text fields opt out via .field-ring / .field-input and draw their own ring.

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LogoMark } from "@/components/logo";
+import { MacAppLink } from "@/components/mac-app-link";
 import { isDemoMode } from "@/lib/env";
 import { GoogleSignInButton } from "./google-sign-in-button";
 
@@ -29,6 +30,7 @@ export default function LoginPage() {
             <GoogleSignInButton />
           )}
         </div>
+        <MacAppLink className="mt-6 block text-center" />
       </div>
     </main>
   );

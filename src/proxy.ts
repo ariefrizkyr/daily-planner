@@ -1,7 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PREFIXES = ["/api", "/auth", "/login"];
+// /quick checks the session itself and shows a message instead of redirecting.
+const PUBLIC_PREFIXES = ["/api", "/auth", "/login", "/quick", "/download", "/desktop", "/manifest.webmanifest"];
 
 // Next.js 16 renamed `middleware.ts` to `proxy.ts`. Refreshes the Supabase
 // session cookie on every request and sends signed-out visitors to /login.

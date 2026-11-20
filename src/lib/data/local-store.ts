@@ -194,6 +194,10 @@ export function createLocalStore(): PlannerStore {
       save();
       return clone(task);
     },
+    async lastListPosition(listId) {
+      const positions = data.tasks.filter((t) => t.list_id === listId).map((t) => t.position);
+      return positions.length ? Math.max(...positions) : null;
+    },
     async updateTask(id, patch) {
       const task = applyTaskPatch(findTask(id), patch);
       save();

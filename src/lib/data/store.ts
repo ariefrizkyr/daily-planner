@@ -59,6 +59,8 @@ export interface PlannerStore {
   listTasks(query: TaskQuery): Promise<Task[]>;
   getTask(id: string): Promise<Task>;
   createTask(input: NewTask): Promise<Task>;
+  /** Highest position among the list's (unscheduled) tasks, or null for an empty list. */
+  lastListPosition(listId: string): Promise<number | null>;
   updateTask(id: string, patch: TaskPatch): Promise<Task>;
   /** Changes day/list/position. Moving a recurring instance off its date detaches it. */
   moveTask(id: string, target: Pick<Task, "scheduled_date" | "list_id" | "position">): Promise<Task>;

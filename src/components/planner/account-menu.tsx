@@ -1,10 +1,13 @@
 "use client";
 
-import { LogOut, Settings } from "lucide-react";
+import { Download, LogOut, Settings } from "lucide-react";
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { ThemeChoice } from "@/components/theme-choice";
 import { Popover } from "@/components/ui/popover";
 import { usePlanner } from "@/hooks/planner/provider";
+import { useIsDesktop } from "@/hooks/use-is-desktop";
+import { setBadge } from "@/lib/desktop";
 import { isDemoMode } from "@/lib/env";
 import type { PlannerUser } from "@/lib/types";
 import { useView } from "./view-context";
@@ -15,12 +18,15 @@ export function AccountMenu({ user }: { user: PlannerUser }) {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const desktop = useIsDesktop();
   const initial = (user.name || user.email || "?").trim().charAt(0).toUpperCase();
 
   const onSignOut = async () => {
     setSigningOut(true);
     try {
       await signOut();
+      // The page is replaced below, so the badge component never gets to unmount.
+      await setBadge(0);
       window.location.assign(isDemoMode ? "/" : "/login");
     } catch {
       setSigningOut(false);
@@ -65,6 +71,14 @@ export function AccountMenu({ user }: { user: PlannerUser }) {
             >
               <Settings size={16} className="text-ink-muted" aria-hidden /> Settings
             </button>
+            {desktop === false && (
+              <Link
+                href="/download"
+                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[15px] hover:bg-card-hover pointer-coarse:min-h-11"
+              >
+                <Download size={16} className="text-ink-muted" aria-hidden /> Get the Mac app
+              </Link>
+            )}
             <button
               type="button"
               disabled={signingOut}

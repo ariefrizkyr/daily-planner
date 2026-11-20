@@ -11,6 +11,7 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: { default: "DayDitto", template: "%s · DayDitto" },
   description: "A calm daily planner: brain dump your tasks, then plan them into your days.",
+  appleWebApp: { capable: true, title: "DayDitto" },
 };
 
 export const viewport: Viewport = {
