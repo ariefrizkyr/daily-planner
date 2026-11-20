@@ -9,7 +9,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Planner", template: "%s · Planner" },
+  title: { default: "DayDitto", template: "%s · DayDitto" },
   description: "A calm daily planner: brain dump your tasks, then plan them into your days.",
 };
 

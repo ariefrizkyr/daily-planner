@@ -13,7 +13,7 @@ export default function LoginPage() {
     <main className="flex h-dvh items-center justify-center overflow-y-auto p-6">
       <div className="w-full max-w-sm rounded-3xl border border-line bg-card p-8 shadow-soft">
         <LogoMark size={44} />
-        <h1 className="mt-5 text-2xl font-semibold tracking-tight">planner</h1>
+        <h1 className="mt-5 text-2xl font-semibold tracking-tight">DayDitto</h1>
         <p className="mt-2 text-[15px] text-ink-muted">
           Empty your head into a list, then give each task a day. Calm, simple, yours.
         </p>
