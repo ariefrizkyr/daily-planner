@@ -3,12 +3,22 @@
 import { useState } from "react";
 import { useIsDesktop } from "@/hooks/use-is-desktop";
 import { openExternal } from "@/lib/desktop";
+import { NEXT_COOKIE, NEXT_COOKIE_MAX_AGE, safeNextPath } from "@/lib/next-path";
 import { createClient } from "@/lib/supabase/client";
 
 // Google blocks sign-in inside embedded webviews, so the Mac app signs in through the system
 // browser: Supabase sends the browser back to dayditto://auth/callback?code=…, and the app opens
 // /auth/callback?code=… in this webview, where the PKCE verifier cookie was set.
 const DESKTOP_REDIRECT = "dayditto://auth/callback";
+
+/** `?next=` of this page, kept for /auth/callback in a cookie next to the PKCE verifier (cleared when absent). */
+function rememberNextPath() {
+  const next = safeNextPath(new URLSearchParams(window.location.search).get("next"));
+  const secure = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = next
+    ? `${NEXT_COOKIE}=${encodeURIComponent(next)}; Path=/; Max-Age=${NEXT_COOKIE_MAX_AGE}; SameSite=Lax${secure}`
+    : `${NEXT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
+}
 
 export function GoogleSignInButton() {
   const desktop = useIsDesktop();
@@ -19,6 +29,7 @@ export function GoogleSignInButton() {
   const signIn = async () => {
     setPending(true);
     setError(null);
+    rememberNextPath();
     const { data, error: authError } = await createClient().auth.signInWithOAuth({
       provider: "google",
       options: desktop

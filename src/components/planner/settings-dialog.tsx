@@ -1,14 +1,16 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { ThemeChoice } from "@/components/theme-choice";
 import { IconButton } from "@/components/ui/icon-button";
 import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
+import { replaceQuery } from "@/lib/browser";
 import { browserTimeZone, toWeekStart, WEEKDAY_LONG } from "@/lib/dates";
 import type { RolloverDestination } from "@/lib/types";
-import { useView } from "./view-context";
+import { MCP_SECTION_ID, McpSettings } from "./mcp-settings";
+import { SETTINGS_PARAM, useView } from "./view-context";
 import { WorkDaysField } from "./work-days-field";
 
 const checkbox = "h-5 w-5 accent-[var(--accent)]";
@@ -37,6 +39,15 @@ function SettingsPanel() {
   const panelRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setSettingsOpen(false), [setSettingsOpen]);
   useFocusTrap(panelRef, true, close);
+
+  // Deep link (?settings=mcp): scroll to that section once, then drop the parameter.
+  const ready = settings !== null;
+  useEffect(() => {
+    if (!ready) return;
+    const section = new URLSearchParams(window.location.search).get(SETTINGS_PARAM);
+    if (section === "mcp") document.getElementById(MCP_SECTION_ID)?.scrollIntoView({ block: "start" });
+    if (section !== null) replaceQuery((p) => p.delete(SETTINGS_PARAM));
+  }, [ready]);
 
   const zones = useMemo(() => {
     const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [browserTimeZone()];
@@ -199,6 +210,8 @@ function SettingsPanel() {
               <ThemeChoice />
             </div>
           </section>
+
+          <McpSettings />
         </div>
       </div>
     </div>

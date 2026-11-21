@@ -12,8 +12,10 @@ import { useView } from "./view-context";
 const REFRESH_EVERY_MS = 5_000;
 
 /**
- * Mac app only: today's open count on the Dock badge, the native Go menu's
+ * Mac app: today's open count on the Dock badge, the native Go menu's
  * actions, and reloading the planner when quick capture adds a task.
+ * Everywhere (browser tabs too): reloading it when the window comes back into
+ * view, so changes made elsewhere (another device, an AI app over MCP) show up.
  */
 export function DesktopBridge() {
   const { today } = usePlannerState();
@@ -65,9 +67,8 @@ export function DesktopBridge() {
 
   useEffect(() => onTasksChanged(() => refresh(true)), []);
 
-  // Safety net: back in front (also after the window was hidden or the app in the background).
+  // Back in front (also after the window was hidden or the app / tab in the background).
   useEffect(() => {
-    if (!isDesktop()) return;
     const onShown = () => {
       if (document.visibilityState !== "hidden") refresh(false);
     };

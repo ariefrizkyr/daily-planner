@@ -1,13 +1,21 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNextPath } from "@/lib/next-path";
 
 // /quick checks the session itself and shows a message instead of redirecting.
 const PUBLIC_PREFIXES = ["/api", "/auth", "/login", "/quick", "/download", "/desktop", "/manifest.webmanifest"];
+// The MCP endpoint and its OAuth metadata use bearer tokens, not the session cookie: no refresh, no redirect.
+const TOKEN_PREFIXES = ["/mcp", "/.well-known"];
+
+const matches = (pathname: string, prefixes: string[]) =>
+  prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 
 // Next.js 16 renamed `middleware.ts` to `proxy.ts`. Refreshes the Supabase
-// session cookie on every request and sends signed-out visitors to /login.
+// session cookie on every request and sends signed-out visitors to /login
+// (with ?next= so they come back, e.g. to the MCP consent screen).
 export async function proxy(request: NextRequest) {
   if (process.env.NEXT_PUBLIC_DEMO_MODE === "1") return NextResponse.next();
+  if (matches(request.nextUrl.pathname, TOKEN_PREFIXES)) return NextResponse.next();
 
   let response = NextResponse.next({ request });
 
@@ -33,9 +41,16 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const { pathname } = request.nextUrl;
-  const isPublic = PUBLIC_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
-  const target = !user && !isPublic ? "/login" : user && pathname === "/login" ? "/" : null;
+  const { pathname, search, searchParams } = request.nextUrl;
+  const isPublic = matches(pathname, PUBLIC_PREFIXES);
+  const target =
+    !user && !isPublic
+      ? pathname === "/" && !search
+        ? "/login"
+        : `/login?next=${encodeURIComponent(pathname + search)}`
+      : user && pathname === "/login"
+        ? (safeNextPath(searchParams.get("next")) ?? "/")
+        : null;
   if (!target) return response;
 
   // Redirect, keeping any refreshed auth cookies.

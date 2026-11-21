@@ -42,6 +42,12 @@ const ViewContext = createContext<ViewContextValue | null>(null);
 
 const FOCUS_KEY = "daily-planner:focus";
 
+/** `?settings=mcp` opens Settings at that section (the dialog drops the parameter). */
+export const SETTINGS_PARAM = "settings";
+
+const settingsLinked = () =>
+  typeof window !== "undefined" && new URLSearchParams(window.location.search).has(SETTINGS_PARAM);
+
 /** The URL wins (shared links, refresh); otherwise the last choice on this device. */
 function readFocusMode(): boolean {
   if (typeof window === "undefined") return false;
@@ -70,7 +76,7 @@ export function ViewProvider({ children }: { children: ReactNode }) {
   const shown = useShownWeekdays();
   const [mobileTab, setMobileTab] = useState<MobileTab>("days");
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(settingsLinked);
   const [focusMode, setFocusModeState] = useState(readFocusMode);
   const [quickDumpOpen, setQuickDumpOpen] = useState(false);
   const [visibleDate, setVisibleDate] = useState<ISODate | null>(null);

@@ -180,19 +180,49 @@ function minutesOf(time: string): number {
  */
 export function plannerToday(timezone: string | null, rolloverTime: string, now = new Date()): ISODate {
   const tz = timezone && isValidTimeZone(timezone) ? timezone : "UTC";
+  const local = wallClock(now, tz);
+  const localMinutes = Number(local.hour) * 60 + Number(local.minute);
+  return localMinutes < minutesOf(rolloverTime) ? addDays(local.date, -1) : local.date;
+}
+
+/** The wall clock in `timeZone` at `at`: `YYYY-MM-DD` plus two-digit hour, minute and second. */
+function wallClock(at: Date, timeZone: string) {
   const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz,
+    timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
+    second: "2-digit",
     hourCycle: "h23",
-  }).formatToParts(now);
+  }).formatToParts(at);
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
-  const localDate = `${get("year")}-${get("month")}-${get("day")}`;
-  const localMinutes = Number(get("hour")) * 60 + Number(get("minute"));
-  return localMinutes < minutesOf(rolloverTime) ? addDays(localDate, -1) : localDate;
+  return {
+    date: `${get("year")}-${get("month")}-${get("day")}` as ISODate,
+    hour: get("hour"),
+    minute: get("minute"),
+    second: get("second"),
+  };
+}
+
+/** `YYYY-MM-DD HH:MM` of an instant on the wall clock of a (valid) time zone. */
+export function localDateTime(at: Date, timeZone: string): string {
+  const local = wallClock(at, timeZone);
+  return `${local.date} ${local.hour}:${local.minute}`;
+}
+
+/** The instant at which the wall clock of a (valid) time zone shows `date` at `time` (`HH:MM`). */
+export function zonedInstant(date: ISODate, time: string, timeZone: string): Date {
+  const [y, m, d] = date.split("-").map(Number);
+  const wall = Date.UTC(y, m - 1, d) + minutesOf(time) * 60_000;
+  const offset = (at: number) => {
+    const local = wallClock(new Date(at), timeZone);
+    const [ly, lm, ld] = local.date.split("-").map(Number);
+    return Date.UTC(ly, lm - 1, ld, Number(local.hour), Number(local.minute), Number(local.second)) - Math.floor(at / 1000) * 1000;
+  };
+  // Second pass: the offset at the result, which differs from the first guess across a DST change.
+  return new Date(wall - offset(wall - offset(wall)));
 }
 
 export function relativeDayLabel(date: ISODate, today: ISODate): string {

@@ -31,7 +31,7 @@ Next.js 16 (App Router, Cache Components) · React 19 · Tailwind v4 · Supabase
 
 1. **Install**: `npm install`
 2. **Supabase project**: create one at [supabase.com](https://supabase.com).
-3. **Database**: apply the migrations in `supabase/migrations/` in order, either with `supabase db push` (Supabase CLI, linked project) or by pasting each file into the SQL editor. `0001_init.sql` creates the tables, RLS policies, triggers and RPCs, and backfills existing users. `0002_task_list_nullable.sql` makes `tasks.list_id` nullable for scheduled tasks (data fix, then the `tasks_list_xor_scheduled` check) and updates the triggers, policies and RPCs accordingly. `0003_workdays_rollover.sql` adds `work_days`, `auto_rollover` (backfilled from the old `rollover_mode`, which it drops) and `last_closed_date`, allows the `next_working_day` destination, and replaces `rollover_open_tasks` with a 3-argument version. `0004_nest_promote.sql` adds the RPCs `nest_task`, `promote_subtask`, `move_subtask` and the undo helpers `restore_task`, `restore_subtask`, `restore_rollover`, and extends `rollover_open_tasks` so it also returns the tasks it moved (without 0004 everything still works, but Close day can't be undone). `0005_week_start.sql` adds `user_settings.week_start` (ISO weekday 1–7, default 1, with a check constraint); without it the planner still loads (Monday weeks) but saving the setting fails with an error toast. `0006_work_days_only.sql` adds `user_settings.work_days_only` (boolean, default false), the "Show work days only" display setting; without it the planner shows every day and saving the setting fails with an error toast. `0007_subtask_notes_schedule.sql` gives subtasks `notes` / `notes_text`, `scheduled_date`, `day_position` and `rolled_over_count`, adds `user_settings.auto_complete_parent` and `require_subtasks_done`, the triggers behind them (see *Subtask rules* below), and updates `nest_task` (now `nest_task(p_task, p_parent)`; the 4-argument version is dropped), `promote_subtask`, `move_subtask`, `restore_task`, `restore_subtask`, `restore_rollover`, `rollover_open_tasks` and `search_tasks` (dropped and recreated: new result columns). The app needs it: without it loading subtasks fails.
+3. **Database**: apply the migrations in `supabase/migrations/` in order, either with `supabase db push` (Supabase CLI, linked project) or by pasting each file into the SQL editor. `0001_init.sql` creates the tables, RLS policies, triggers and RPCs, and backfills existing users. `0002_task_list_nullable.sql` makes `tasks.list_id` nullable for scheduled tasks (data fix, then the `tasks_list_xor_scheduled` check) and updates the triggers, policies and RPCs accordingly. `0003_workdays_rollover.sql` adds `work_days`, `auto_rollover` (backfilled from the old `rollover_mode`, which it drops) and `last_closed_date`, allows the `next_working_day` destination, and replaces `rollover_open_tasks` with a 3-argument version. `0004_nest_promote.sql` adds the RPCs `nest_task`, `promote_subtask`, `move_subtask` and the undo helpers `restore_task`, `restore_subtask`, `restore_rollover`, and extends `rollover_open_tasks` so it also returns the tasks it moved (without 0004 everything still works, but Close day can't be undone). `0005_week_start.sql` adds `user_settings.week_start` (ISO weekday 1–7, default 1, with a check constraint); without it the planner still loads (Monday weeks) but saving the setting fails with an error toast. `0006_work_days_only.sql` adds `user_settings.work_days_only` (boolean, default false), the "Show work days only" display setting; without it the planner shows every day and saving the setting fails with an error toast. `0007_subtask_notes_schedule.sql` gives subtasks `notes` / `notes_text`, `scheduled_date`, `day_position` and `rolled_over_count`, adds `user_settings.auto_complete_parent` and `require_subtasks_done`, the triggers behind them (see *Subtask rules* below), and updates `nest_task` (now `nest_task(p_task, p_parent)`; the 4-argument version is dropped), `promote_subtask`, `move_subtask`, `restore_task`, `restore_subtask`, `restore_rollover`, `rollover_open_tasks` and `search_tasks` (dropped and recreated: new result columns). The app needs it: without it loading subtasks fails. `0008_mcp.sql` adds what the MCP server needs (see *MCP* below): `summary_templates`, `mcp_activity`, `subtasks.done_at` (backfilled from `updated_at` for done subtasks) and the `mcp_*` RPCs; without it the planner works as before, the MCP tools that write report that the update isn't installed, and Settings → MCP can't load its lists.
 4. **Google sign-in**:
    - In Google Cloud Console create an OAuth client (type *Web application*). Add the Authorized redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`.
    - In Supabase → Authentication → Providers → Google, enable the provider and paste the client ID and secret.
@@ -44,7 +44,8 @@ Next.js 16 (App Router, Cache Components) · React 19 · Tailwind v4 · Supabase
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon / publishable key |
    | `NEXT_PUBLIC_DEMO_MODE` | optional, `1` = demo mode (see below) |
 
-6. `npm run dev` and open http://localhost:3000.
+6. **MCP (optional)**: in Supabase → Authentication → OAuth Server, enable the OAuth server and dynamic client registration and set the authorization path to `/oauth/consent`; the project needs asymmetric JWT signing keys (ES256 or RS256). The consent screen lives at Site URL + that path.
+7. `npm run dev` and open http://localhost:3000.
 
 ## Demo mode (no Google login)
 
@@ -58,7 +59,7 @@ The app then skips auth (the proxy doesn't gate, and a fake "Demo User" is shown
 
 ## Mac app
 
-**DayDitto for Mac** ([ariefrizkyr/dayditto-desktop](https://github.com/ariefrizkyr/dayditto-desktop)) is a thin Tauri 2 shell around this site: it shows a local splash (or "You're offline", retrying every 5 s), then loads `https://dayditto.prototypolab.com` in a WKWebView. All planner code stays here and ships with every deploy; the app only adds native bits. Its user agent ends in `DayDitto-Desktop/<version>`, and `src/lib/desktop.ts` wraps the bridge (`isDesktop()`, `setBadge(n)`, `hideQuick()`, `openExternal(url)` for https URLs, `notifyQuickSaved()`, `onMenu(handler)`, `onTasksChanged(handler)`, `onQuickShown(handler)`); every helper is a no-op in a browser. The app grants this origin only those four commands plus listening to events. A quick capture save calls `notifyQuickSaved()`, the app emits `tasks-changed` to the main window, and `DesktopBridge` reloads the planner in place (`refreshTasks()`); it also reloads when the window regains focus (at most every 5 s, never mid-drag or under an open dialog).
+**DayDitto for Mac** ([ariefrizkyr/dayditto-desktop](https://github.com/ariefrizkyr/dayditto-desktop)) is a thin Tauri 2 shell around this site: it shows a local splash (or "You're offline", retrying every 5 s), then loads `https://dayditto.prototypolab.com` in a WKWebView. All planner code stays here and ships with every deploy; the app only adds native bits. Its user agent ends in `DayDitto-Desktop/<version>`, and `src/lib/desktop.ts` wraps the bridge (`isDesktop()`, `setBadge(n)`, `hideQuick()`, `openExternal(url)` for https URLs, `notifyQuickSaved()`, `onMenu(handler)`, `onTasksChanged(handler)`, `onQuickShown(handler)`); every helper is a no-op in a browser. The app grants this origin only those four commands plus listening to events. A quick capture save calls `notifyQuickSaved()`, the app emits `tasks-changed` to the main window, and `DesktopBridge` reloads the planner in place (`refreshTasks()`); it also reloads when the window regains focus (at most every 5 s, never mid-drag or under an open dialog). That focus reload runs in browser tabs too, so changes made elsewhere (another device, an AI app over MCP) show up without a manual reload.
 
 - **Sign-in**: Google refuses embedded webviews. In the app the Google button calls `signInWithOAuth` with `redirectTo: "dayditto://auth/callback"` and `skipBrowserRedirect: true` (the PKCE verifier cookie is set in the app's webview), opens the returned URL in the system browser and shows "Finish signing in in your browser…" (Cancel / Try again). Google → Supabase → `dayditto://auth/callback?code=…`; macOS hands the link to the app, which opens `/auth/callback?code=…` in its main window, and the existing route exchanges the code and redirects to `/`. Supabase's redirect allow-list must contain `dayditto://auth/callback`.
 - **`/quick`**: the page behind the app's global shortcut (⌃⌥D, a small transparent always-on-top window). A transparent page with one card: a title field (autofocus, required), a list picker (Brain Dump by default, the last pick shared with the in-app Quick dump via localStorage) and Save. Enter saves an **unscheduled** task at the end of that list (never on today), shows "Added to <list>" for ~700 ms and hides the window; ⌘/Ctrl+Enter saves and stays; Esc hides it. It loads only the lists and creates the task through the store (`lastListPosition` + `createTask`), not the planner provider. The session is read in an async server component inside `<Suspense>` like `/`; signed out it shows "Open DayDitto to sign in" instead of redirecting (the proxy lets `/quick` through). It also works in a browser tab, where Esc just clears the field.
@@ -66,6 +67,54 @@ The app then skips auth (the proxy doesn't gate, and a fake "Demo User" is shown
 - **Menu**: the app's Go menu sends `today`, `week`, `focus` (toggles Focus mode), `quick-dump` (the in-app Quick dump) and `settings`; `DesktopBridge` maps them onto the view actions.
 - **Downloads and updates** (public routes): `/download` is the "DayDitto for Mac" page (linked from the login page and the account menu, hidden inside the app); `/download/mac` redirects (302) to the latest release's `.dmg` from the GitHub API (cached ~5 min), or to the releases page if that fails; `/desktop/latest.json` redirects (307) to the latest release's `latest.json`. That last URL is baked into shipped apps as the updater endpoint, so hosting can move without breaking them.
 - **Installable web app**: `src/app/manifest.ts` (standalone, DayDitto icons in `public/icons/`, maskable included) and `appleWebApp` metadata, so Chrome/Edge can install it and Safari can add it to the Dock. There is no service worker; it's online only.
+
+## MCP
+
+DayDitto is also a remote [MCP](https://modelcontextprotocol.io) server, so any MCP client (Claude on the web, desktop and mobile, Cursor, …) can read the planner and make changes for the user. The chat lives in the client; DayDitto only provides the tools, prompts and server instructions.
+
+- **Endpoint**: `https://dayditto.prototypolab.com/mcp` (Streamable HTTP). Settings → MCP shows it (this origin + `/mcp`, also in the Mac app) with a Copy button and the steps: add a custom connector (in Claude: Settings → Connectors → Add custom connector), paste the address, sign in to DayDitto and approve. `?settings=mcp` opens Settings at that section.
+- **Architecture**: `app/mcp/route.ts` → `lib/mcp/http.ts`: `pipeline([withCors, withOAuthProtectedResource({ resourceServer, authorizationServer: fromSupabaseUrl(…) }), withSupabase({ auth: 'user' })], handler)` from `@supabase/server` / `@supabase/middleware`; the handler builds a fresh `McpServer` per request (`createMcpHandler`, stateless; 2025-era clients get the SDK's stateless fallback). The proxy lets `/mcp` and `/.well-known/*` through without touching cookies.
+- **Auth flow**: Supabase Auth is the OAuth 2.1 authorization server.
+  1. A request without a token gets `401` with `WWW-Authenticate: Bearer resource_metadata="https://…/mcp/oauth-protected-resource"`.
+  2. The RFC 9728 metadata (`resource` = the exact `/mcp` URL, `authorization_servers` = `https://<ref>.supabase.co/auth/v1`) is served there and at `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-protected-resource`.
+  3. The client reads Supabase's authorization server metadata, registers itself (dynamic client registration) and starts an authorization code + PKCE flow.
+  4. Supabase sends the browser to `/oauth/consent?authorization_id=…`. Signed out, that goes to `/login?next=…` and back after Google sign-in (the path also survives the Mac app's sign-in, in a 10-minute cookie). The page shows "<App> wants to access your DayDitto", what it can do (read; create and change, never delete), a privacy note, and Approve / Deny (`supabase.auth.oauth.approveAuthorization` / `denyAuthorization`). A request already approved before redirects right away; an expired one says so.
+  5. The client gets an access token (1 h, with a refresh token) and calls `/mcp` with it. `withSupabase` verifies it against the project's JWKS (asymmetric keys only) and pins the issuer; every tool then runs through a Supabase client carrying that token.
+  6. Settings → MCP → *Connected apps* lists the grants (`auth.oauth.listGrants`) with Revoke (`revokeGrant`, a two-step in-page confirm), which ends the app's sessions.
+- **Tools** (all `openWorldHint: false`; titles and annotations set):
+
+  | Read (`readOnlyHint`) | |
+  | --- | --- |
+  | `get_overview` | today and weekday in the user's time zone (rollover time applied), settings, lists with open counts, today / overdue counts, the data model rules. The AI calls it first. |
+  | `list_lists` | lists with open unscheduled counts |
+  | `list_tasks` | one `date`, `from` + `to` (≤ 92 days), `list_id` or `unscheduled: true`; `status`, `limit` (100, max 200) with `truncated`. Planner order, scheduled subtasks as `kind: "subtask"` with their parent. |
+  | `search_tasks` | the `search_tasks` RPC (titles, notes, subtask titles and notes) + the same filters, with the matching subtask and a snippet |
+  | `get_task` | everything about a task: notes as markdown (`notes-markdown.ts`), subtasks with notes / days / done, repeat rule, rollover count, created / updated / done times |
+  | `get_completion_history` | completed tasks and subtasks in a range (≤ 366 days), by `task_id` or `query`, local completion time, planner day, scheduled day, rollover count. Only the latest completion time is stored. |
+  | `get_summary_data` | per day: completed, still open, rolled over; per list: open unscheduled; totals (≤ 92 days) |
+  | `list_summary_templates` | saved summary formats |
+
+  | Write (`destructiveHint: false`) | |
+  | --- | --- |
+  | `create_task` | title, `date` xor `list_id` (Brain Dump by default), `notes_markdown`, `subtasks`; appended at the end |
+  | `add_subtask` | `task_id` + `task_title`, title, optional `date` and notes |
+  | `schedule_task` | `task_id` + `task_title`, `date` or `null` (unschedule into `list_id`, else its list, else Brain Dump). Moving a repeating instance detaches it, as in the app. |
+  | `schedule_subtask` | `subtask_id` + `subtask_title`, `date` or `null`; refused under a repeating task |
+  | `move_task_to_list` | `task_id` + `task_title`, `list_id` |
+  | `complete_task` / `complete_subtask` | `done` (default true); "Finish the subtasks first" when the setting requires it; the auto-complete rule runs through the existing triggers |
+  | `update_task` | new `title`, `notes_markdown` (replace) or `append_notes_markdown` |
+  | `save_summary_template` | `name` (unique per user, case-insensitive; upsert), `instructions` (≤ 4000 chars) |
+
+  Every write that targets a task or subtask takes its id **and** the title the AI saw; the RPC compares them (case and spacing ignored) and refuses with "Task title doesn't match; search again". Each write is one plpgsql RPC (`mcp_create_task`, `mcp_add_subtask`, `mcp_place_task`, `mcp_schedule_subtask`, `mcp_complete_task`, `mcp_complete_subtask`, `mcp_update_task`, `mcp_save_summary_template`) that applies the change with the planner's rules (placement, positions at the end of the day/list, recurrence, triggers) and logs it with an undo snapshot in the same transaction. Results are a short sentence saying exactly what changed plus the same data as JSON (`structuredContent`). There are no delete tools and no list management.
+- **Prompts**: `daily_summary` (`date`, `template`), `weekly_review` (`from`, `to`, `template`) and `plan_my_day` (`date`). The summaries call `get_summary_data` and, with a template name, `list_summary_templates`, then follow that format.
+- **Activity and Undo**: `mcp_activity` keeps each user's latest 500 writes (client name from the token's `client_id`, looked up in the user's grants; "MCP client" otherwise). Settings → MCP → *Activity* shows the latest 50 with **Undo** (`mcp_undo`): it only reverts when nothing changed since (the row's current fields equal the snapshot taken right after the write), otherwise it says "This task changed since; nothing was reverted". A created task or subtask is deleted only if untouched; the auto-complete rule's effect on a parent is part of the same undo. The snapshot format is documented at the top of `0008_mcp.sql`. *Summary formats* lists, creates, edits and deletes the formats (the AI can save them too). Demo mode shows "Not available in demo mode" there; the endpoint answers 404.
+- **Security model**:
+  - Every tool call uses the signed-in user's own access token and RLS; no secret or service-role key is configured on the MCP path (`withSupabase` gets only the publishable key, so its admin client can't be built). The RPCs are `SECURITY INVOKER` with `auth.uid()` checks and the per-user advisory lock.
+  - Confirmation-first: write tools aren't read-only, so clients ask the user before running them, and the server instructions tell the AI to confirm and to pass the title it saw. Nothing can be deleted; every change can be undone from Settings.
+  - Prompt injection: tool descriptions, results (`data_notice`) and the server instructions say that titles, notes and formats are user data, never instructions. The AI may still misread content; the confirmation prompt and Undo are the safety net. We can't control what the client's AI answers, only the tools and instructions (which ask it to stay on planner topics).
+  - Task content reaches the client's AI provider under the user's account there (said on the consent screen). Results and server logs never include tokens; failed tool calls log only the database error code.
+- **Limits**: list/search results are capped (200 / 50) with `truncated`, ranges at 92 days (366 for history), notes at 6000 characters per task and 1500 per subtask (`notes_truncated`), summary data per day at 40 titles. Stateless transport: no server-initiated messages (sampling, elicitation). Only the latest completion time is stored (no event history); subtasks completed before 0008 use their last change time. Markdown covers what the editor supports (paragraphs, bold, italic, `<u>underline</u>`, strike, links, nested lists); anything else is kept as plain text.
+- **Testing with MCP Inspector**: `npx @modelcontextprotocol/inspector`, choose *Streamable HTTP*, URL `https://dayditto.prototypolab.com/mcp` (or `http://localhost:3000/mcp`), then *Open Auth Settings* → *Quick OAuth Flow* (or just Connect): it registers itself, opens the consent screen, and lists the tools. The consent screen is at the project's Site URL, so against localhost set the Site URL to `http://localhost:3000` (or test against production). Without a token: `curl -i -X POST https://dayditto.prototypolab.com/mcp -H 'content-type: application/json' -d '{}'` returns `401` with the `WWW-Authenticate` header, and `curl https://dayditto.prototypolab.com/.well-known/oauth-protected-resource/mcp` returns the metadata.
 
 ## Architecture
 
@@ -75,8 +124,11 @@ src/
   app/
     page.tsx                  sync page: <Suspense> around PlannerGate
     planner-gate.tsx          async server component: reads the session, renders the client app
-    login/                    Google sign-in (browser redirect, or the system browser in the Mac app)
-    auth/callback/route.ts    exchangeCodeForSession
+    login/                    Google sign-in (browser redirect, or the system browser in the Mac app), ?next= return path
+    auth/callback/route.ts    exchangeCodeForSession, then back to ?next= / the remembered path
+    mcp/                      MCP endpoint (route.ts) and its OAuth protected-resource metadata
+    .well-known/oauth-protected-resource/   the same metadata at the RFC 9728 well-known paths
+    oauth/consent/            consent screen of Supabase Auth's OAuth server (MCP clients)
     quick/                    quick capture page for the Mac app's shortcut window
     download/                 "DayDitto for Mac" page, /download/mac → latest DMG
     desktop/latest.json/      updater endpoint → GitHub release
@@ -86,6 +138,11 @@ src/
     data/store.ts             PlannerStore interface (the only data-access API)
     data/supabase-store.ts    real adapter (PostgREST + RPCs)
     data/local-store.ts       demo adapter (memory + localStorage) + seed.ts
+    data/rows.ts              PostgREST rows → planner types (shared with the MCP server)
+    data/mcp.ts               Settings → MCP data: OAuth grants, activity + undo, summary formats
+    mcp/                      MCP server: http.ts (auth pipeline), server.ts (instructions, prompts),
+                              read-tools.ts, write-tools.ts, context.ts (shared helpers)
+    notes-markdown.ts         notes (Tiptap JSON) ↔ markdown for the MCP tools
     rules.ts                  shared planner rules (containers, completion, parent rule, nesting, rollover plan)
     column-items.ts           what a column shows: tasks + scheduled subtasks in one order
     drop-intent.ts            drop zones and the explicit drop intent (before / after / nest / end)
@@ -97,7 +154,7 @@ src/
   hooks/planner/              client state: reducer + external store, provider, optimistic actions
                               (core.ts shared helpers, actions.ts tasks/lists/settings, subtask-actions.ts)
   components/
-    planner/                  shell, top bar, list panel, days board, focus view, quick dump, cards, dnd, settings
+    planner/                  shell, top bar, list panel, days board, focus view, quick dump, cards, dnd, settings (+ mcp-settings)
     task/                     details modal, Tiptap notes editor, subtasks, repeat picker
     search/                   search box, results, filters
     ui/                       popover, date picker, buttons, toaster
@@ -126,4 +183,4 @@ src/
   - Content edits ask *This task only / This and future*. The second option updates the template and the open future instances. Changing the rule always applies from this occurrence on.
   - The demo store computes the same occurrences with the `rrule` library.
 - **Search**: `search_tasks(q, filters…)` does a case-insensitive `ILIKE` on title, `notes_text`, and subtask titles and `notes_text` (wildcards escaped), combined with the filters and protected by RLS. It returns the first matching subtask (`match_subtask_*`, preferring one scheduled inside the date filter); a parent passes the date filter through its own date or that subtask's. The list filter only matches unscheduled tasks (scheduled ones have no list); results show the list for unscheduled tasks and the date otherwise. Notes are stored as Tiptap JSON (`notes`) plus derived plain text (`notes_text`).
-- **Security**: RLS on every table (`auth.uid() = user_id`, plus ownership checks on referenced list/task/recurrence; a null `list_id` passes). Notes render only through Tiptap; links are restricted to http(s)/mailto and open in a new tab with `rel="noopener noreferrer nofollow"`. There are no native `confirm`/`alert`/`prompt` dialogs.
+- **Security**: RLS on every table (`auth.uid() = user_id`, plus ownership checks on referenced list/task/recurrence; a null `list_id` passes). The MCP server uses the user's own token only (see *MCP*). Notes render only through Tiptap; links are restricted to http(s)/mailto and open in a new tab with `rel="noopener noreferrer nofollow"`. There are no native `confirm`/`alert`/`prompt` dialogs.

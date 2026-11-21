@@ -1,109 +1,20 @@
-import type { PostgrestError } from "@supabase/supabase-js";
-import { toWeekStart } from "../dates";
-import { StoreError } from "../errors";
 import { createClient } from "../supabase/client";
 import { completionPatch } from "../rules";
+import type { RolloverResult, SearchHit } from "../types";
 import {
-  DEFAULT_WORK_DAYS,
-  type ListColor,
-  type PlannerList,
-  type Recurrence,
-  type RolloverResult,
-  type SearchHit,
-  type Subtask,
-  type Task,
-  type UserSettings,
-} from "../types";
+  LIST_COLUMNS,
+  must,
+  RECURRENCE_COLUMNS,
+  SUBTASK_COLUMNS,
+  TASK_SELECT,
+  toList,
+  toRecurrence,
+  toSettings,
+  toSubtask,
+  toTask,
+  type Row,
+} from "./rows";
 import type { PlannerStore } from "./store";
-
-type Row = Record<string, unknown>;
-
-function must<T>(res: { data: T; error: PostgrestError | null }): NonNullable<T> {
-  if (res.error) throw new StoreError(res.error.message, res.error.code);
-  return res.data as NonNullable<T>;
-}
-
-const TASK_SELECT = "*, subtasks(*)";
-const LIST_COLUMNS = "id, name, emoji, color, is_default, position";
-const SUBTASK_COLUMNS =
-  "id, task_id, title, done, position, notes, notes_text, scheduled_date, day_position, rolled_over_count";
-const RECURRENCE_COLUMNS = "id, list_id, rrule, dtstart, until, exdates, title, notes, notes_text";
-
-function toList(row: Row): PlannerList {
-  return {
-    id: row.id as string,
-    name: row.name as string,
-    emoji: (row.emoji as string | null) ?? null,
-    color: (row.color as ListColor | null) ?? null,
-    is_default: Boolean(row.is_default),
-    position: Number(row.position),
-  };
-}
-
-function toSubtask(row: Row): Subtask {
-  return {
-    id: row.id as string,
-    task_id: row.task_id as string,
-    title: row.title as string,
-    done: Boolean(row.done),
-    position: Number(row.position),
-    notes: (row.notes as Subtask["notes"]) ?? null,
-    notes_text: (row.notes_text as string) ?? "",
-    scheduled_date: (row.scheduled_date as string | null) ?? null,
-    day_position: Number(row.day_position ?? 0),
-    rolled_over_count: Number(row.rolled_over_count ?? 0),
-  };
-}
-
-function toTask(row: Row): Task {
-  const subtasks = ((row.subtasks as Row[] | undefined) ?? []).map(toSubtask);
-  return {
-    id: row.id as string,
-    list_id: (row.list_id as string | null) ?? null,
-    title: row.title as string,
-    notes: (row.notes as Task["notes"]) ?? null,
-    notes_text: (row.notes_text as string) ?? "",
-    scheduled_date: (row.scheduled_date as string | null) ?? null,
-    position: Number(row.position),
-    done: Boolean(row.done),
-    done_at: (row.done_at as string | null) ?? null,
-    rolled_over_count: Number(row.rolled_over_count ?? 0),
-    recurrence_id: (row.recurrence_id as string | null) ?? null,
-    created_at: row.created_at as string,
-    subtasks: subtasks.sort((a, b) => a.position - b.position),
-  };
-}
-
-function toRecurrence(row: Row): Recurrence {
-  return {
-    id: row.id as string,
-    list_id: row.list_id as string,
-    rrule: row.rrule as string,
-    dtstart: row.dtstart as string,
-    until: (row.until as string | null) ?? null,
-    exdates: (row.exdates as string[] | null) ?? [],
-    title: row.title as string,
-    notes: (row.notes as Recurrence["notes"]) ?? null,
-    notes_text: (row.notes_text as string) ?? "",
-  };
-}
-
-function toSettings(row: Row): UserSettings {
-  return {
-    auto_rollover: Boolean(row.auto_rollover),
-    rollover_destination: row.rollover_destination as UserSettings["rollover_destination"],
-    rollover_time: String(row.rollover_time ?? "00:00").slice(0, 5),
-    timezone: (row.timezone as string | null) ?? null,
-    move_done_to_bottom: Boolean(row.move_done_to_bottom),
-    work_days: ((row.work_days as number[] | null) ?? DEFAULT_WORK_DAYS).map(Number),
-    week_start: toWeekStart(row.week_start),
-    work_days_only: Boolean(row.work_days_only),
-    auto_complete_parent: Boolean(row.auto_complete_parent),
-    require_subtasks_done: Boolean(row.require_subtasks_done),
-    last_rollover_date: (row.last_rollover_date as string | null) ?? null,
-    last_closed_date: (row.last_closed_date as string | null) ?? null,
-  };
-}
 
 export function createSupabaseStore(): PlannerStore {
   const sb = createClient();
