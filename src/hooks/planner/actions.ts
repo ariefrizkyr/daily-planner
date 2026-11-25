@@ -1,6 +1,7 @@
 import { subtaskIdOf } from "@/lib/column-items";
 import { addDays, formatDay } from "@/lib/dates";
 import { SUBTASKS_OPEN_MESSAGE } from "@/lib/errors";
+import { orderLabelIds } from "@/lib/labels";
 import { notesToText } from "@/lib/notes";
 import { positionAfterLast } from "@/lib/position";
 import { buildRule, type RepeatConfig } from "@/lib/recurrence";
@@ -31,6 +32,7 @@ import type {
   UserSettings,
 } from "@/lib/types";
 import { createCore, errorMessage, isTempId, PARENT_KEYS, pick, quote, tempId, type Deps } from "./core";
+import { createLabelActions } from "./label-actions";
 import { createSubtaskActions } from "./subtask-actions";
 
 export type DeleteScope = "this" | "future";
@@ -166,6 +168,7 @@ export function createActions(deps: Deps) {
 
   return {
     ...createSubtaskActions(core),
+    ...createLabelActions(core),
     notify,
     /** A toast with one button (e.g. "Show all days"). */
     notifyAction: core.notifyAction,
@@ -216,8 +219,10 @@ export function createActions(deps: Deps) {
             refreshAgain = false;
             await store.refresh();
             const before = get().lists;
-            const [lists] = await Promise.all([store.listLists(), core.reloadTasks()]);
+            const labelsBefore = get().labels;
+            const [lists, labels] = await Promise.all([store.listLists(), store.listLabels(), core.reloadTasks()]);
             dispatch({ type: "listsRefreshed", lists, before });
+            dispatch({ type: "labelsRefreshed", labels, before: labelsBefore });
           } while (refreshAgain);
         } catch {
           // Background work: no toast.
@@ -228,8 +233,8 @@ export function createActions(deps: Deps) {
       return refreshing;
     },
 
-    /** Appends a task to a day or list; resolves to the saved task, or null on failure. */
-    async createTask(target: ContainerTarget, title: string): Promise<Task | null> {
+    /** Appends a task (with existing labels) to a day or list; resolves to the saved task, or null on failure. */
+    async createTask(target: ContainerTarget, title: string, labelIds: string[] = []): Promise<Task | null> {
       const trimmed = title.trim();
       if (!trimmed) return null;
       const input = {
@@ -237,6 +242,7 @@ export function createActions(deps: Deps) {
         title: trimmed,
         scheduled_date: target.kind === "day" ? target.date : null,
         position: positionAfterLast(positionsIn(target)),
+        label_ids: orderLabelIds(labelIds, get().labels),
       };
       const optimistic: Task = {
         ...input,
@@ -551,6 +557,7 @@ export function createActions(deps: Deps) {
             title: current.title,
             notes: current.notes,
             notes_text: current.notes_text,
+            label_ids: current.label_ids,
           });
           dispatch({ type: "recurrenceUpserted", recurrence: created });
           const patch: TaskPatch = { recurrence_id: created.id, scheduled_date: dtstart, list_id: null };
@@ -587,12 +594,17 @@ export function createActions(deps: Deps) {
       }
     },
 
-    /** "This and future": copies this instance's content onto the series template. */
+    /** "This and future": copies this instance's content and labels onto the series template and its open later instances. */
     async applyToFuture(taskId: string) {
       const current = task(taskId);
       const recurrenceId = current?.recurrence_id;
       if (!current || !recurrenceId || !current.scheduled_date) return;
-      const template = { title: current.title, notes: current.notes, notes_text: current.notes_text };
+      const template = {
+        title: current.title,
+        notes: current.notes,
+        notes_text: current.notes_text,
+        label_ids: current.label_ids,
+      };
       try {
         dispatch({ type: "recurrenceUpserted", recurrence: await store.updateRecurrence(recurrenceId, template) });
         await store.updateFutureInstances(recurrenceId, current.scheduled_date, template);

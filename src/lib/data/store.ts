@@ -1,5 +1,7 @@
 import type {
   ISODate,
+  Label,
+  LabelSnapshot,
   NestResult,
   PlannerList,
   Recurrence,
@@ -32,14 +34,18 @@ export interface NewTask {
   notes?: Task["notes"];
   notes_text?: string;
   recurrence_id?: string | null;
+  /** Existing labels to attach. */
+  label_ids?: string[];
 }
 
 export type NewList = Pick<PlannerList, "name" | "emoji" | "color" | "position">;
 export type ListPatch = Partial<Pick<PlannerList, "name" | "emoji" | "color" | "position">>;
+export type NewLabel = Omit<Label, "id">;
+export type LabelPatch = Partial<NewLabel>;
 export type NewRecurrence = Omit<Recurrence, "id" | "exdates">;
 export type RecurrencePatch = Partial<Omit<Recurrence, "id">>;
 /** Content copied between a series and its instances (instances have no list). */
-export type TemplatePatch = Partial<Pick<Task, "title" | "notes" | "notes_text">>;
+export type TemplatePatch = Partial<Pick<Task, "title" | "notes" | "notes_text" | "label_ids">>;
 
 /**
  * Everything the planner reads or writes goes through this interface.
@@ -54,6 +60,21 @@ export interface PlannerStore {
   updateList(id: string, patch: ListPatch): Promise<PlannerList>;
   /** Deletes the list's (unscheduled) tasks; its repeat rules move to the default list. */
   deleteList(id: string): Promise<void>;
+
+  listLabels(): Promise<Label[]>;
+  /** Rejects a name already in use (case-insensitive). */
+  createLabel(input: NewLabel): Promise<Label>;
+  updateLabel(id: string, patch: LabelPatch): Promise<Label>;
+  /** Deletes the label: tasks and repeat rules lose it. Returns what `restoreLabel` needs. */
+  deleteLabel(id: string): Promise<LabelSnapshot>;
+  /** Moves every task and repeat rule of `fromId` to `intoId`, then deletes `fromId`. Returns what `restoreLabel` needs. */
+  mergeLabels(fromId: string, intoId: string): Promise<LabelSnapshot>;
+  /** Puts a deleted or merged label back under its id with its links (undo). */
+  restoreLabel(snapshot: LabelSnapshot): Promise<void>;
+  /** How many tasks carry each label (all tasks, not just the loaded ones). */
+  labelUsage(): Promise<Record<string, number>>;
+  /** Replaces a task's labels (at most 12); resolves to them in display order. */
+  setTaskLabels(taskId: string, labelIds: string[]): Promise<string[]>;
 
   /** Also returns the parents of subtasks scheduled inside the window, wherever those parents are. */
   listTasks(query: TaskQuery): Promise<Task[]>;
@@ -75,11 +96,12 @@ export interface PlannerStore {
   /**
    * Atomically turns a task into a subtask of `parentId` (title, done, notes,
    * rollover count and its date unless the parent repeats), flattens the task's
-   * own subtasks after it, and deletes the task. Rejects repeating tasks and
+   * own subtasks after it, and deletes the task (its labels go with it: subtasks
+   * carry none; `restoreTask` brings them back). Rejects repeating tasks and
    * nesting into itself. The auto-complete rule then runs once for the parent.
    */
   nestTask(taskId: string, parentId: string): Promise<NestResult>;
-  /** Re-inserts a deleted or nested task under its original id with its subtasks (undo). */
+  /** Re-inserts a deleted or nested task under its original id with its subtasks and labels (undo). */
   restoreTask(snapshot: RestoreSnapshot): Promise<Task>;
 
   // Subtask changes run the auto-complete rule for the parent (when the
@@ -106,7 +128,7 @@ export interface PlannerStore {
   listRecurrences(): Promise<Recurrence[]>;
   createRecurrence(input: NewRecurrence): Promise<Recurrence>;
   updateRecurrence(id: string, patch: RecurrencePatch): Promise<Recurrence>;
-  /** Copies template fields onto open instances scheduled after `afterDate`. */
+  /** Copies template fields (labels included) onto open instances scheduled after `afterDate`. */
   updateFutureInstances(recurrenceId: string, afterDate: ISODate, patch: TemplatePatch): Promise<void>;
   /** Deletes open instances scheduled on or after `fromDate`. */
   deleteOpenInstances(recurrenceId: string, fromDate: ISODate): Promise<void>;

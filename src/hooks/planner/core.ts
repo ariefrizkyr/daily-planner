@@ -1,7 +1,7 @@
 import type { PlannerStore } from "@/lib/data";
 import { groupItems, subtaskIdOf, type ColumnItem } from "@/lib/column-items";
 import { shortDayLabel } from "@/lib/dates";
-import { isSubtasksOpenError, SUBTASKS_OPEN_MESSAGE } from "@/lib/errors";
+import { friendlyStoreMessage } from "@/lib/errors";
 import { positionBetween, spreadPositions } from "@/lib/position";
 import {
   dayPositions,
@@ -32,9 +32,10 @@ export const byPosition = (a: { position: number }, b: { position: number }) => 
 /** A title for toasts and labels: “quoted” and shortened. */
 export const quote = (title: string) => `“${title.length > QUOTE_MAX ? `${title.slice(0, QUOTE_MAX - 1)}…` : title}”`;
 
-/** Toast text for a failure; the "finish the subtasks first" guard gets its friendly message as is. */
+/** Toast text for a failure; the database's guards ("finish the subtasks first", the label limit) get their friendly message as is. */
 export function errorMessage(err: unknown, fallback: string): string {
-  if (isSubtasksOpenError(err)) return SUBTASKS_OPEN_MESSAGE;
+  const friendly = friendlyStoreMessage(err);
+  if (friendly) return friendly;
   return err instanceof Error && err.message ? `${fallback}: ${err.message}` : fallback;
 }
 

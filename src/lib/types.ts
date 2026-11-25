@@ -17,6 +17,34 @@ export interface PlannerList {
   position: number;
 }
 
+/** Label palette keys; mirrors the `labels_color_check` constraint (0010_labels.sql). */
+export const LABEL_COLORS = ["sage", "teal", "sky", "lavender", "plum", "rose", "clay", "sand", "butter", "slate"] as const;
+export type LabelColor = (typeof LABEL_COLORS)[number];
+
+/** Mirrors `labels_name_check` and the per-task limit of `task_labels_guard`. */
+export const LABEL_NAME_MAX = 40;
+export const LABELS_PER_TASK_MAX = 12;
+
+export interface Label {
+  id: string;
+  /** Trimmed, unique per user (case-insensitive). */
+  name: string;
+  color: LabelColor;
+  position: number;
+}
+
+/**
+ * What `restoreLabel` puts back after a delete or a merge: the label under its
+ * original id with its links. `merged_into` lists the links a merge added to
+ * the target label, which the undo removes again.
+ */
+export interface LabelSnapshot {
+  label: Label;
+  task_ids: string[];
+  recurrence_ids: string[];
+  merged_into?: { id: string; task_ids: string[]; recurrence_ids: string[] };
+}
+
 export interface Subtask {
   id: string;
   task_id: string;
@@ -48,6 +76,8 @@ export interface Task {
   recurrence_id: string | null;
   created_at: string;
   subtasks: Subtask[];
+  /** Its labels in display order (subtasks never carry labels). */
+  label_ids: string[];
 }
 
 export type TaskPatch = Partial<
@@ -85,6 +115,8 @@ export interface Recurrence {
   title: string;
   notes: NotesDoc | null;
   notes_text: string;
+  /** Template labels, copied onto every new instance. */
+  label_ids: string[];
 }
 
 export type RolloverDestination = "next_day" | "next_working_day" | "brain_dump";
@@ -182,6 +214,7 @@ export interface NestResult {
 }
 
 export type StatusFilter = "all" | "open" | "done";
+export type LabelMode = "any" | "all";
 
 export interface SearchFilters {
   status: StatusFilter;
@@ -191,6 +224,11 @@ export interface SearchFilters {
   unscheduled: boolean;
   from: ISODate | null;
   to: ISODate | null;
+  /** Tasks with any (or all, see `labelMode`) of these labels. */
+  labelIds: string[];
+  labelMode: LabelMode;
+  /** Tasks without labels (on top of `labelIds`, either passes). */
+  noLabel: boolean;
 }
 
 export interface SearchHit {
@@ -203,6 +241,7 @@ export interface SearchHit {
   recurrence_id: string | null;
   /** The first subtask whose title or notes match (without a query: one scheduled inside the date filter). */
   subtask: Pick<Subtask, "id" | "title" | "notes_text" | "scheduled_date"> | null;
+  label_ids: string[];
 }
 
 export interface PlannerUser {

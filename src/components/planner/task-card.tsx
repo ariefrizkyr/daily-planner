@@ -3,6 +3,7 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { AlignLeft, ChevronRight, GripVertical, Repeat } from "lucide-react";
 import { useId, useState, type HTMLAttributes } from "react";
+import { LabelChips } from "@/components/labels/label-chip";
 import { RolloverBadge } from "@/components/task/item-chips";
 import { CheckButton } from "@/components/ui/check-button";
 import { isTempId } from "@/hooks/planner/core";
@@ -115,6 +116,7 @@ export function TaskCardView({ task, overlay = false, handleRef, handleProps }: 
           </div>
         )}
       </div>
+      <LabelChips ids={task.label_ids} className="mt-1.5 pl-8" />
       {hasMeta ? (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 pl-8 text-xs text-ink-muted">
           {task.notes_text && <AlignLeft size={13} aria-label="Has notes" />}

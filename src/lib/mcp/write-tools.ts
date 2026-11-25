@@ -3,9 +3,22 @@ import * as z from "zod";
 import { must, type Row } from "@/lib/data/rows";
 import { notesToText } from "@/lib/notes";
 import { markdownToNotes } from "@/lib/notes-markdown";
-import { dateArg, fail, ok, resolveDateFor, taskIdArg, titleCheckArg, toolError, type McpContext } from "./context";
+import { LABEL_COLORS, LABEL_NAME_MAX } from "@/lib/types";
+import {
+  dateArg,
+  fail,
+  labelRefsArg,
+  loadBasics,
+  ok,
+  resolveDateFor,
+  resolveLabelRefs,
+  taskIdArg,
+  titleCheckArg,
+  toolError,
+  type McpContext,
+} from "./context";
 
-// Every write goes through one RPC from migration 0008 that checks the title,
+// Every write goes through one RPC from migrations 0008 / 0010 that checks the title,
 // applies the change with the planner's own rules and logs it (with an undo
 // snapshot) in the same transaction, using the user's RLS-scoped client.
 // None of them deletes anything. Clients ask the user before running a tool
@@ -21,6 +34,29 @@ const notesArg = z
   .string()
   .max(20000)
   .describe("Markdown: paragraphs, **bold**, _italic_, <u>underline</u>, ~~strike~~, [links](https://…), - bullet and 1. numbered lists (indent to nest)");
+
+const colorArg = z.enum(LABEL_COLORS).describe(`A palette colour: ${LABEL_COLORS.join(", ")}`);
+const labelNameArg = z.string().trim().min(1).max(LABEL_NAME_MAX).describe(`The label's name (up to ${LABEL_NAME_MAX} characters)`);
+
+/**
+ * Label ids for each group of references (ids or exact names; null for a
+ * group not given), or the tool error to return when one is unknown (or the
+ * labels can't be loaded).
+ */
+async function labelGroups(ctx: McpContext, groups: (string[] | undefined)[]): Promise<(string[] | null)[] | CallToolResult> {
+  try {
+    const b = groups.some((g) => g?.length) ? await loadBasics(ctx) : null;
+    const resolved: (string[] | null)[] = [];
+    for (const refs of groups) {
+      const ids = refs === undefined ? null : b && refs.length ? resolveLabelRefs(refs, b) : [];
+      if (typeof ids === "string") return fail(ids);
+      resolved.push(ids);
+    }
+    return resolved;
+  } catch (err) {
+    return toolError(err, "load the labels");
+  }
+}
 
 /** Tiptap JSON plus the plain text the app derives from it. */
 function notesFrom(markdown: string) {
@@ -45,18 +81,21 @@ export function registerWriteTools(server: McpServer, ctx: McpContext) {
     "create_task",
     {
       title: "Create a task",
-      description: `Creates a task at the end of a day (date) or, unscheduled, at the end of a list (list_id, default Brain Dump); never both. Optional notes and subtasks. ${CONFIRM}`,
+      description: `Creates a task at the end of a day (date) or, unscheduled, at the end of a list (list_id, default Brain Dump); never both. Optional notes, subtasks and existing labels (create_label makes new ones). ${CONFIRM}`,
       inputSchema: z.object({
         title: z.string().trim().min(1).max(500).describe("The task's title"),
         date: dateArg.optional().describe("Schedule it on this day (YYYY-MM-DD, today or tomorrow)"),
         list_id: z.uuid().optional().describe("Or file it unscheduled in this list (from list_lists); Brain Dump when neither is given"),
         notes_markdown: notesArg.optional(),
         subtasks: z.array(z.string().trim().min(1).max(500)).max(50).optional().describe("Subtask titles, in order"),
+        labels: labelRefsArg.optional(),
       }),
       annotations: { ...WRITE, idempotentHint: false, title: "Create a task" },
     },
     async (args) => {
       if (args.date && args.list_id) return fail("Pass either date or list_id, not both");
+      const labels = await labelGroups(ctx, [args.labels]);
+      if (!Array.isArray(labels)) return labels;
       const notes = args.notes_markdown ? notesFrom(args.notes_markdown) : { notes: null, notes_text: "" };
       return write(
         ctx,
@@ -68,8 +107,77 @@ export function registerWriteTools(server: McpServer, ctx: McpContext) {
           p_notes: notes.notes,
           p_notes_text: notes.notes_text,
           p_subtasks: args.subtasks ?? [],
+          p_labels: labels[0] ?? [],
         },
         "create the task",
+      );
+    },
+  );
+
+  server.registerTool(
+    "set_task_labels",
+    {
+      title: "Change a task's labels",
+      description: `Adds and/or removes labels on a task (add, remove), or gives it exactly the labels in replace (an empty list removes all). Labels are ids or exact names of existing labels (list_labels); create_label makes new ones. At most 12 per task; subtasks have no labels. For a repeating task this changes only this occurrence. ${CONFIRM}`,
+      inputSchema: z.object({
+        task_id: taskIdArg,
+        task_title: titleCheckArg("task"),
+        add: labelRefsArg.optional().describe("Labels to add (ids or exact names)"),
+        remove: labelRefsArg.optional().describe("Labels to remove (ids or exact names)"),
+        replace: labelRefsArg.optional().describe("Instead of add / remove: exactly these labels"),
+      }),
+      annotations: { ...WRITE, idempotentHint: true, title: "Change a task's labels" },
+    },
+    async (args) => {
+      if (args.replace !== undefined && (args.add?.length || args.remove?.length)) {
+        return fail("Use either replace, or add / remove, not both");
+      }
+      if (args.replace === undefined && !args.add?.length && !args.remove?.length) {
+        return fail("Nothing to change: give add, remove or replace");
+      }
+      const groups = await labelGroups(ctx, [args.add, args.remove, args.replace]);
+      if (!Array.isArray(groups)) return groups;
+      const [add, remove, replace] = groups;
+      return write(
+        ctx,
+        "mcp_set_task_labels",
+        { p_task: args.task_id, p_task_title: args.task_title, p_add: add ?? [], p_remove: remove ?? [], p_replace: replace },
+        "change the labels",
+      );
+    },
+  );
+
+  server.registerTool(
+    "create_label",
+    {
+      title: "Create a label",
+      description: `Creates a label (name, unique regardless of case, and a colour from the palette: ${LABEL_COLORS.join(", ")}) at the end of the user's labels. Use set_task_labels or create_task to put it on tasks. ${CONFIRM}`,
+      inputSchema: z.object({ name: labelNameArg, color: colorArg }),
+      annotations: { ...WRITE, idempotentHint: false, title: "Create a label" },
+    },
+    async (args) => write(ctx, "mcp_create_label", { p_name: args.name, p_color: args.color }, "create the label"),
+  );
+
+  server.registerTool(
+    "update_label",
+    {
+      title: "Rename or recolour a label",
+      description: `Renames a label and/or changes its colour (palette: ${LABEL_COLORS.join(", ")}); every task with it shows the change. Pass label_name, its current name as list_labels returned it. Labels can't be deleted through this connection. ${CONFIRM}`,
+      inputSchema: z.object({
+        label_id: z.uuid().describe("Label id (from list_labels)"),
+        label_name: z.string().trim().min(1).max(100).describe("The label's current name exactly as you saw it; the change is refused if it doesn't match"),
+        name: labelNameArg.optional().describe("The new name"),
+        color: colorArg.optional().describe("The new colour"),
+      }),
+      annotations: { ...WRITE, idempotentHint: true, title: "Rename or recolour a label" },
+    },
+    async (args) => {
+      if (args.name === undefined && args.color === undefined) return fail("Nothing to change: give name or color");
+      return write(
+        ctx,
+        "mcp_update_label",
+        { p_label: args.label_id, p_label_name: args.label_name, p_name: args.name ?? null, p_color: args.color ?? null },
+        "update the label",
       );
     },
   );

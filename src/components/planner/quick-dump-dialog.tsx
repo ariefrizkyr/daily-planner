@@ -2,6 +2,7 @@
 
 import { Lightbulb } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useLabelEntry } from "@/components/labels/use-label-entry";
 import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { initialQuickList, rememberQuickList } from "@/lib/quick-dump";
@@ -20,7 +21,7 @@ function QuickDumpPanel() {
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
-  const [title, setTitle] = useState("");
+  const entry = useLabelEntry(inputRef);
   const [missingTitle, setMissingTitle] = useState(false);
   const [listId, setListId] = useState(() => initialQuickList(lists));
   const close = useCallback(() => setQuickDumpOpen(false), [setQuickDumpOpen]);
@@ -31,17 +32,17 @@ function QuickDumpPanel() {
   const list = lists.find((l) => l.id === listId);
 
   const save = (another: boolean) => {
-    const trimmed = title.trim();
-    if (!trimmed || !list) {
+    const { title, labelIds } = entry.take();
+    if (!title || !list) {
       setMissingTitle(true);
       inputRef.current?.focus();
       return;
     }
-    void createTask({ kind: "list", listId: list.id }, trimmed).then((saved) => {
+    void createTask({ kind: "list", listId: list.id }, title, labelIds).then((saved) => {
       if (saved) notify(`Added to ${list.name}`);
     });
     if (!another) return close();
-    setTitle("");
+    entry.reset();
     inputRef.current?.focus();
   };
 
@@ -59,7 +60,7 @@ function QuickDumpPanel() {
         <h2 id={titleId} className="flex items-center gap-2 text-lg font-semibold">
           <Lightbulb size={18} className="text-ink-muted" aria-hidden /> Quick dump
         </h2>
-        <p className="mt-0.5 text-sm text-ink-muted">Get it out of your head; it won’t land on today.</p>
+        <p className="mt-0.5 text-sm text-ink-muted">Get it out of your head; it won’t land on today. Type # for labels.</p>
         <form
           noValidate
           onSubmit={(e) => {
@@ -70,11 +71,12 @@ function QuickDumpPanel() {
         >
           <input
             ref={inputRef}
-            value={title}
+            {...entry.inputProps}
             onChange={(e) => {
-              setTitle(e.target.value);
+              entry.inputProps.onChange(e);
               if (e.target.value.trim()) setMissingTitle(false);
             }}
+            onKeyDown={entry.handleKey}
             aria-label="Title"
             aria-required="true"
             aria-invalid={missingTitle || undefined}
@@ -89,6 +91,8 @@ function QuickDumpPanel() {
               Give it a title first.
             </p>
           )}
+          {entry.chips && <div className="-mt-1">{entry.chips}</div>}
+          {entry.suggestionsPopover}
           <label className="flex items-center gap-2 text-sm text-ink-muted">
             <span className="shrink-0">Add to</span>
             <select

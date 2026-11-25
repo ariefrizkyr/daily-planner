@@ -16,16 +16,12 @@ import {
 } from "@/lib/data/mcp";
 import { isDemoMode } from "@/lib/env";
 import { StoreError } from "@/lib/errors";
+import { confirmBox, confirmButton, listBox, quiet } from "./settings-styles";
 
 export const MCP_SECTION_ID = "settings-mcp";
 
 const button =
   "rounded-xl border border-line px-3 py-2 text-sm text-ink transition-colors duration-150 hover:bg-card-hover disabled:opacity-60 pointer-coarse:min-h-11";
-const quiet =
-  "rounded-lg px-2 py-1 text-sm text-ink-muted transition-colors duration-150 hover:bg-card-hover hover:text-ink disabled:opacity-60 pointer-coarse:min-h-11 pointer-coarse:px-3";
-const confirmBox = "flex flex-col gap-2 rounded-2xl bg-warn-soft p-3 text-warn-ink";
-const confirmButton = "rounded-xl px-3 py-2 text-sm transition-colors duration-150 pointer-coarse:min-h-11";
-const listBox = "flex flex-col divide-y divide-line rounded-2xl border border-line";
 
 const UNDO_MESSAGES: Record<Exclude<UndoOutcome, { ok: true }>["reason"], string> = {
   changed: "This task changed since; nothing was reverted",
@@ -33,6 +29,9 @@ const UNDO_MESSAGES: Record<Exclude<UndoOutcome, { ok: true }>["reason"], string
   already_undone: "That change was already undone",
   not_reversible: "That change can't be undone",
 };
+
+/** Tools whose undo targets a label rather than a task. */
+const LABEL_TOOLS = new Set(["create_label", "update_label"]);
 
 type Load<T> = { status: "loading" } | { status: "error" } | { status: "ready"; data: T };
 
@@ -237,7 +236,9 @@ function ActivityLog({ api }: { api: McpApi }) {
         notify(
           outcome.reason === "changed" && item.tool === "save_summary_template"
             ? "This format changed since; nothing was reverted"
-            : UNDO_MESSAGES[outcome.reason],
+            : outcome.reason === "changed" && LABEL_TOOLS.has(item.tool)
+              ? "This label changed since; nothing was reverted"
+              : UNDO_MESSAGES[outcome.reason],
         );
       }
       await reload();

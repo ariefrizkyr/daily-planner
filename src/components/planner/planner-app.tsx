@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchProvider } from "@/components/search/search-state";
 import { TaskDetails } from "@/components/task/task-details";
 import { Toaster } from "@/components/ui/toaster";
 import { PlannerProvider, usePlannerState } from "@/hooks/planner/provider";
@@ -36,22 +37,24 @@ function PlannerShell({ user }: { user: PlannerUser }) {
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden">
-      <TopBar user={user} />
-      <PlannerDnd>
-        {focusMode ? (
-          <FocusView />
-        ) : (
-          <div className="flex min-h-0 flex-1">
-            <div className={showLists ? "flex min-h-0 w-full md:w-auto" : "hidden"}>
-              <ListPanel />
+      <SearchProvider>
+        <TopBar user={user} />
+        <PlannerDnd>
+          {focusMode ? (
+            <FocusView />
+          ) : (
+            <div className="flex min-h-0 flex-1">
+              <div className={showLists ? "flex min-h-0 w-full md:w-auto" : "hidden"}>
+                <ListPanel />
+              </div>
+              <main className={showDays ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}>
+                {isMobile && <DateStrip />}
+                <DaysBoard />
+              </main>
             </div>
-            <main className={showDays ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}>
-              {isMobile && <DateStrip />}
-              <DaysBoard />
-            </main>
-          </div>
-        )}
-      </PlannerDnd>
+          )}
+        </PlannerDnd>
+      </SearchProvider>
       {isMobile && !focusMode && <MobileTabBar />}
       <TaskDetails />
       <SettingsDialog />

@@ -1,28 +1,32 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { PostgrestError } from "@supabase/supabase-js";
 import * as z from "zod";
-import { must, type Row } from "@/lib/data/rows";
+import { labelIdsOf, must, toSearchHit, type Row } from "@/lib/data/rows";
 import { addDays, eachDay, localDateTime, plannerToday, WEEKDAY_LONG, zonedInstant } from "@/lib/dates";
 import { StoreError } from "@/lib/errors";
+import { hasLabelFilter, labelsOf, matchesLabelFilter } from "@/lib/labels";
 import { notesToMarkdown } from "@/lib/notes-markdown";
 import { describeRepeat, parseRule } from "@/lib/recurrence";
 import { snippetFor } from "@/lib/search";
-import type { ISODate, NotesDoc, SearchHit } from "@/lib/types";
+import type { ISODate, NotesDoc } from "@/lib/types";
 import {
   checkRange,
   clip,
   DATA_NOTICE,
   dateArg,
   fail,
+  labelFilterShape,
   loadBasics,
   ok,
   quoted,
   resolveDate,
+  resolveLabelFilter,
   shortTitle,
   taskIdArg,
   toolError,
   weekdayOf,
   type Basics,
+  type LabelFilter,
   type McpContext,
 } from "./context";
 
@@ -33,14 +37,17 @@ const ROW_CAP = 1000;
 const NOTES_MAX = 6000;
 const SUBTASK_NOTES_MAX = 1500;
 
-const TASK_FIELDS = "id, title, done, done_at, scheduled_date, list_id, position, recurrence_id, rolled_over_count, subtasks(done)";
-const SUBTASK_FIELDS = "id, title, done, done_at, scheduled_date, day_position, rolled_over_count, task:tasks(id, title)";
+const TASK_FIELDS =
+  "id, title, done, done_at, scheduled_date, list_id, position, recurrence_id, rolled_over_count, subtasks(done), task_labels(label_id)";
+const SUBTASK_FIELDS =
+  "id, title, done, done_at, scheduled_date, day_position, rolled_over_count, task:tasks(id, title, task_labels(label_id))";
 
 const DATA_MODEL_RULES = [
   "A task is either in a list (unscheduled) or on a day (scheduled), never both. Scheduling a task takes it out of its list; unscheduling files it into a list (Brain Dump unless another list is given).",
   "Subtasks belong to one task, one level deep (no subtasks of subtasks). A subtask may have its own day: it then also shows on that day while staying under its parent, which can sit on another day or in a list. Subtasks of repeating tasks can't have their own day.",
   "Completing an unscheduled task also moves it to today. Open items on a closed day roll over to a later day (or Brain Dump); rolled_over_count says how often.",
   "Each occurrence of a repeating task is its own task on its day; moving one to another day detaches it from its series.",
+  "Tasks can carry labels (a name and a colour, at most 12 per task); subtasks never do. A repeating task's new occurrences get the series' labels.",
   "Dates are YYYY-MM-DD in the user's time zone. Nothing can be deleted through this connection.",
 ];
 
@@ -133,6 +140,7 @@ function taskItem(row: Row, b: Basics): Item {
     scheduled_date: (row.scheduled_date as string | null) ?? null,
     list: b.listName(listId),
     list_id: listId,
+    labels: b.labelNames(labelIdsOf(row)),
     subtasks: subtasks.length ? `${subtasks.filter((s) => s.done).length}/${subtasks.length} done` : null,
     recurring: Boolean(row.recurrence_id),
     rolled_over_count: Number(row.rolled_over_count ?? 0),
@@ -167,10 +175,36 @@ function ordered(items: Item[]) {
   });
 }
 
-const describeItem = (item: { kind: string; title: string; status: string; scheduled_date: string | null }) =>
+const describeItem = (item: { kind: string; title: string; status: string; scheduled_date: string | null; labels?: unknown }) =>
   `${item.status === "done" ? "✓" : "○"} ${quoted(item.title)}${item.kind === "subtask" ? " (subtask)" : ""}${
     item.scheduled_date ? ` · ${item.scheduled_date}` : ""
-  }`;
+  }${Array.isArray(item.labels) && item.labels.length ? ` · labels: ${item.labels.join(", ")}` : ""}`;
+
+/** " with label(s) A, B" / " without labels" for result sentences; empty without a label filter. */
+function labelFilterText(f: LabelFilter, b: Basics): string {
+  if (!hasLabelFilter(f)) return "";
+  const names = b.labelNames(f.labelIds).map((n) => quoted(n));
+  const picked = names.length ? `labels ${names.join(f.labelMode === "all" ? " and " : " or ")}` : "";
+  return ` with ${[picked, f.noLabel ? "no label" : ""].filter(Boolean).join(" or ")}`;
+}
+
+/** Open and total task counts per label. */
+async function labelsWithCounts(ctx: McpContext, b: Basics) {
+  const totals = must(await ctx.supabase.from("labels").select("id, task_labels(count)")) as Row[];
+  const total = new Map(totals.map((r) => [r.id as string, Number(((r.task_labels as Row[] | null) ?? [])[0]?.count ?? 0)]));
+  const open = await Promise.all(
+    b.labels.map((l) =>
+      countOf(
+        ctx.supabase
+          .from("task_labels")
+          .select("task_id, tasks!inner(done)", { count: "exact", head: true })
+          .eq("label_id", l.id)
+          .eq("tasks.done", false),
+      ),
+    ),
+  );
+  return b.labels.map((l, i) => ({ id: l.id, name: l.name, color: l.color, open_tasks: open[i], tasks: total.get(l.id) ?? 0 }));
+}
 
 export function registerReadTools(server: McpServer, ctx: McpContext) {
   const { supabase } = ctx;
@@ -180,7 +214,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
     {
       title: "Planner overview",
       description:
-        "Call this first. Today's date and weekday in the user's time zone (resolve relative dates like 'tomorrow' or 'next Friday' from it), their settings (week start, work days, rollover, subtask rules), their lists with open counts, today's and overdue counts, and how the planner works.",
+        "Call this first. Today's date and weekday in the user's time zone (resolve relative dates like 'tomorrow' or 'next Friday' from it), their settings (week start, work days, rollover, subtask rules), their lists with open counts, their labels, today's and overdue counts, and how the planner works.",
       annotations: { ...READ_ONLY, title: "Planner overview" },
     },
     async () => {
@@ -205,7 +239,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
         return ok(
           `Today is ${weekdayOf(b.today)} ${b.today} (${b.timezone}). Today: ${counts.today_open} open, ${counts.today_done} done; ${counts.overdue_open} overdue. Lists: ${lists
             .map((l) => `${l.name} (${l.open_unscheduled})`)
-            .join(", ")}.`,
+            .join(", ")}. Labels: ${b.labels.length ? b.labels.map((l) => l.name).join(", ") : "none yet"}.`,
           {
             today: b.today,
             weekday: weekdayOf(b.today),
@@ -219,6 +253,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
               require_subtasks_done_before_completing: s.require_subtasks_done,
             },
             lists,
+            labels: b.labels.map((l) => ({ id: l.id, name: l.name, color: l.color })),
             counts,
             rules: DATA_MODEL_RULES,
           },
@@ -247,11 +282,34 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
   );
 
   server.registerTool(
+    "list_labels",
+    {
+      title: "List labels",
+      description:
+        "The user's labels (id, name, colour) in their order, with how many tasks carry each (tasks) and how many of those are open (open_tasks). Use the ids or exact names with set_task_labels, create_task, list_tasks and search_tasks.",
+      annotations: { ...READ_ONLY, title: "List labels" },
+    },
+    async () => {
+      try {
+        const labels = await labelsWithCounts(ctx, await loadBasics(ctx));
+        return ok(
+          labels.length
+            ? `${labels.length} labels: ${labels.map((l) => `${l.name} (${l.open_tasks} open of ${l.tasks})`).join(", ")}.`
+            : "No labels yet. create_label makes one.",
+          { labels },
+        );
+      } catch (err) {
+        return toolError(err, "load the labels");
+      }
+    },
+  );
+
+  server.registerTool(
     "list_tasks",
     {
       title: "List tasks",
-      description: `Tasks of one day (date), a date range (from + to, at most 92 days), one list (list_id: its unscheduled tasks) or every list (unscheduled: true); today when no filter is given. Items come in the planner's order (order = position inside its day or list). Subtasks scheduled on those days are included as kind "subtask" with their parent. done_at is local time. ${DATA_NOTICE}`,
-      inputSchema: z.object({ ...filterShape, status: statusArg, limit: limitArg(100, 200) }),
+      description: `Tasks of one day (date), a date range (from + to, at most 92 days), one list (list_id: its unscheduled tasks) or every list (unscheduled: true); today when no filter is given. Optionally only tasks with labels (label_ids / label_names, label_mode any or all) or without (no_label). Items come in the planner's order (order = position inside its day or list), with their labels. Subtasks scheduled on those days are included as kind "subtask" with their parent (with a label filter: when the parent passes it). done_at is local time. ${DATA_NOTICE}`,
+      inputSchema: z.object({ ...filterShape, ...labelFilterShape, status: statusArg, limit: limitArg(100, 200) }),
       annotations: { ...READ_ONLY, title: "List tasks" },
     },
     async (args) => {
@@ -259,6 +317,12 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
         const b = await loadBasics(ctx);
         const resolved = resolveFilter(args, b);
         if (typeof resolved === "string") return fail(resolved);
+        const labelFilter = resolveLabelFilter(args, b);
+        if (typeof labelFilter === "string") return fail(labelFilter);
+        // A label filter applies after loading: load up to the row cap, then filter and cut.
+        const byLabel = hasLabelFilter(labelFilter);
+        const fetchLimit = byLabel ? ROW_CAP : args.limit + 1;
+        const passes = (labelIds: string[]) => !byLabel || matchesLabelFilter(labelIds, labelFilter);
         const filter: Exclude<Filter, { kind: "none" }> =
           resolved.kind === "none" ? { kind: "range", from: b.today, to: b.today } : resolved;
         const done = args.status === "all" ? null : args.status === "done";
@@ -271,14 +335,21 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
         let subtasks = supabase.from("subtasks").select(SUBTASK_FIELDS);
         if (filter.kind === "range") subtasks = subtasks.gte("scheduled_date", filter.from).lte("scheduled_date", filter.to);
         if (done !== null) subtasks = subtasks.eq("done", done);
-        const [taskRows, subtaskRows] = await Promise.all([
-          tasks.order("scheduled_date").order("position").limit(args.limit + 1),
+        const [taskRes, subtaskRes] = await Promise.all([
+          tasks.order("scheduled_date").order("position").limit(fetchLimit),
           filter.kind === "range"
-            ? subtasks.order("scheduled_date").order("day_position").limit(args.limit + 1)
+            ? subtasks.order("scheduled_date").order("day_position").limit(fetchLimit)
             : Promise.resolve({ data: [] as Row[], error: null }),
         ]);
-        const all = ordered([...must(taskRows).map((r) => taskItem(r, b)), ...must(subtaskRows).map((r) => subtaskItem(r, b))]);
+        const taskRows = must(taskRes) as Row[];
+        const subtaskRows = must(subtaskRes) as Row[];
+        const capped = byLabel && (taskRows.length >= ROW_CAP || subtaskRows.length >= ROW_CAP);
+        const all = ordered([
+          ...taskRows.filter((r) => passes(labelIdsOf(r))).map((r) => taskItem(r, b)),
+          ...subtaskRows.filter((r) => passes(labelIdsOf((r.task as Row | null) ?? {}))).map((r) => subtaskItem(r, b)),
+        ]);
         const items = all.slice(0, args.limit);
+        const truncated = all.length > args.limit || capped;
         const where =
           filter.kind === "range"
             ? filter.from === filter.to
@@ -287,11 +358,18 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
             : filter.kind === "list"
               ? (b.listName(filter.listId) ?? "the list")
               : "all lists (unscheduled)";
+        const withLabels = labelFilterText(labelFilter, b);
         return ok(
           items.length
-            ? `${items.length}${all.length > args.limit ? "+" : ""} items for ${where}:\n${items.map(describeItem).join("\n")}`
-            : `Nothing for ${where}.`,
-          { today: b.today, filter, status: args.status, items, truncated: all.length > args.limit },
+            ? `${items.length}${truncated ? "+" : ""} items for ${where}${withLabels}:\n${items.map(describeItem).join("\n")}`
+            : `Nothing for ${where}${withLabels}.`,
+          {
+            today: b.today,
+            filter: byLabel ? { ...filter, labels: { ...labelFilter, names: b.labelNames(labelFilter.labelIds) } } : filter,
+            status: args.status,
+            items,
+            truncated,
+          },
         );
       } catch (err) {
         return toolError(err, "list the tasks");
@@ -303,10 +381,11 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
     "search_tasks",
     {
       title: "Search tasks",
-      description: `Finds tasks whose title or notes, or one of whose subtasks' titles or notes, contain the query (case-insensitive), optionally narrowed by the same filters as list_tasks. A hit found through a subtask reports that subtask. Use it to find the task the user means; when several match, ask which one. ${DATA_NOTICE}`,
+      description: `Finds tasks whose title, notes or label names, or one of whose subtasks' titles or notes, contain the query (case-insensitive), optionally narrowed by the same filters as list_tasks (labels included). A hit found through a subtask reports that subtask. Use it to find the task the user means; when several match, ask which one. ${DATA_NOTICE}`,
       inputSchema: z.object({
         query: z.string().trim().min(1).max(200).describe("Words to look for"),
         ...filterShape,
+        ...labelFilterShape,
         status: statusArg,
         limit: limitArg(20, 50),
       }),
@@ -317,6 +396,8 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
         const b = await loadBasics(ctx);
         const filter = resolveFilter(args, b);
         if (typeof filter === "string") return fail(filter);
+        const labelFilter = resolveLabelFilter(args, b);
+        if (typeof labelFilter === "string") return fail(labelFilter);
         const rows = must(
           await supabase.rpc("search_tasks", {
             q: args.query,
@@ -328,26 +409,13 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
             p_to: filter.kind === "range" ? filter.to : null,
             p_unscheduled: filter.kind === "unscheduled",
             p_limit: args.limit + 1,
+            p_label_ids: labelFilter.labelIds.length ? labelFilter.labelIds : null,
+            p_label_mode: labelFilter.labelMode,
+            p_no_label: labelFilter.noLabel,
           }),
         ) as Row[];
         const hits = rows.slice(0, args.limit).map((r) => {
-          const hit: SearchHit = {
-            id: r.id as string,
-            title: r.title as string,
-            notes_text: (r.notes_text as string) ?? "",
-            list_id: (r.list_id as string | null) ?? null,
-            scheduled_date: (r.scheduled_date as string | null) ?? null,
-            done: Boolean(r.done),
-            recurrence_id: (r.recurrence_id as string | null) ?? null,
-            subtask: r.match_subtask_id
-              ? {
-                  id: r.match_subtask_id as string,
-                  title: r.match_subtask_title as string,
-                  notes_text: (r.match_subtask_notes_text as string | null) ?? "",
-                  scheduled_date: (r.match_subtask_date as string | null) ?? null,
-                }
-              : null,
-          };
+          const hit = toSearchHit(r);
           const snippet = snippetFor(hit, args.query);
           return {
             kind: "task" as const,
@@ -356,6 +424,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
             status: hit.done ? ("done" as const) : ("open" as const),
             scheduled_date: hit.scheduled_date,
             list: b.listName(hit.list_id),
+            labels: b.labelNames(hit.label_ids),
             recurring: Boolean(hit.recurrence_id),
             matched_subtask: hit.subtask
               ? { id: hit.subtask.id, title: shortTitle(hit.subtask.title), scheduled_date: hit.subtask.scheduled_date }
@@ -368,7 +437,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
             ? `${hits.length}${rows.length > args.limit ? "+" : ""} matches for “${args.query}”:\n${hits
                 .map((h) => `${describeItem(h)}${h.matched_subtask ? ` ↳ ${quoted(h.matched_subtask.title)}` : ""}`)
                 .join("\n")}`
-            : `No tasks match “${args.query}”.`,
+            : `No tasks${labelFilterText(labelFilter, b)} match “${args.query}”.`,
           { query: args.query, hits, truncated: rows.length > args.limit },
         );
       } catch (err) {
@@ -381,7 +450,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
     "get_task",
     {
       title: "Get task details",
-      description: `Everything about one task: title, notes as markdown, its subtasks (with their notes, days and done state), list or day, repeat rule, rollover count, and created / updated / completed times (local time). Long notes are cut (notes_truncated). ${DATA_NOTICE}`,
+      description: `Everything about one task: title, labels, notes as markdown, its subtasks (with their notes, days and done state), list or day, repeat rule, rollover count, and created / updated / completed times (local time). Long notes are cut (notes_truncated). ${DATA_NOTICE}`,
       inputSchema: z.object({ task_id: taskIdArg }),
       annotations: { ...READ_ONLY, title: "Get task details" },
     },
@@ -389,7 +458,11 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
       try {
         const [b, res] = await Promise.all([
           loadBasics(ctx),
-          supabase.from("tasks").select("*, subtasks(*), recurrence:recurrences(rrule, dtstart, until)").eq("id", task_id).maybeSingle(),
+          supabase
+            .from("tasks")
+            .select("*, subtasks(*), task_labels(label_id), recurrence:recurrences(rrule, dtstart, until)")
+            .eq("id", task_id)
+            .maybeSingle(),
         ]);
         const row = must(res) as Row | null;
         if (!row) return fail("Task not found; search again");
@@ -417,6 +490,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
           scheduled_date: (row.scheduled_date as string | null) ?? null,
           list: b.listName((row.list_id as string | null) ?? null),
           list_id: (row.list_id as string | null) ?? null,
+          labels: labelsOf(labelIdsOf(row), b.labels).map((l) => ({ id: l.id, name: l.name, color: l.color })),
           repeats: recurrence
             ? { rule: describeRepeat(parseRule(recurrence, b.settings.work_days)), until: recurrence.until }
             : null,
@@ -430,7 +504,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext) {
         };
         const done = subtasks.filter((s) => s.status === "done").length;
         return ok(
-          `${describeItem({ ...task, kind: "task" })}${task.list ? ` · in ${task.list}` : ""}${
+          `${describeItem({ ...task, kind: "task", labels: task.labels.map((l) => l.name) })}${task.list ? ` · in ${task.list}` : ""}${
             subtasks.length ? ` · ${done}/${subtasks.length} subtasks done` : ""
           }${task.repeats ? ` · repeats: ${task.repeats.rule}` : ""}`,
           { task },

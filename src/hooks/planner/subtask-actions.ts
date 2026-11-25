@@ -258,6 +258,7 @@ export function createSubtaskActions(core: Core) {
         recurrence_id: null,
         created_at: new Date().toISOString(),
         subtasks: [],
+        label_ids: [],
       };
       dispatch({ type: "tasksUpserted", tasks: [draft] });
       patchSubtasks(taskId, (subs) => subs.filter((s) => s.id !== subtaskId));

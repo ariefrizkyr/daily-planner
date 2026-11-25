@@ -1,10 +1,11 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as z from "zod";
-import { LIST_COLUMNS, must, toList, toSettings } from "@/lib/data/rows";
+import { LABEL_COLUMNS, LIST_COLUMNS, must, toLabel, toList, toSettings } from "@/lib/data/rows";
 import { addDays, diffDays, isValidTimeZone, plannerToday, WEEKDAY_LONG, isoWeekday } from "@/lib/dates";
-import { isSubtasksOpenError, StoreError, SUBTASKS_OPEN_MESSAGE } from "@/lib/errors";
-import type { ISODate, PlannerList, UserSettings } from "@/lib/types";
+import { isSubtasksOpenError, LABELS_MAX_CODE, StoreError, SUBTASKS_OPEN_MESSAGE } from "@/lib/errors";
+import { byLabelOrder, findLabelByName, labelsOf } from "@/lib/labels";
+import type { ISODate, Label, LabelMode, PlannerList, UserSettings } from "@/lib/types";
 
 /** What every tool gets: the user's own RLS-scoped client, never the service role. */
 export interface McpContext {
@@ -20,15 +21,21 @@ export interface Basics {
   today: ISODate;
   lists: PlannerList[];
   listName: (id: string | null) => string | null;
+  /** The user's labels in display order. */
+  labels: Label[];
+  /** Names of the given label ids, in display order. */
+  labelNames: (ids: string[]) => string[];
 }
 
 export async function loadBasics({ supabase }: McpContext): Promise<Basics> {
-  const [settingsRes, listsRes] = await Promise.all([
+  const [settingsRes, listsRes, labelsRes] = await Promise.all([
     supabase.from("user_settings").select("*").single(),
     supabase.from("lists").select(LIST_COLUMNS).order("position"),
+    supabase.from("labels").select(LABEL_COLUMNS).order("position"),
   ]);
   const settings = toSettings(must(settingsRes));
   const lists = must(listsRes).map(toList);
+  const labels = must(labelsRes).map(toLabel).sort(byLabelOrder);
   const names = new Map(lists.map((l) => [l.id, l.name]));
   const timezone = settings.timezone && isValidTimeZone(settings.timezone) ? settings.timezone : "UTC";
   return {
@@ -37,7 +44,53 @@ export async function loadBasics({ supabase }: McpContext): Promise<Basics> {
     today: plannerToday(timezone, settings.rollover_time),
     lists,
     listName: (id) => (id ? (names.get(id) ?? null) : null),
+    labels,
+    labelNames: (ids) => labelsOf(ids, labels).map((l) => l.name),
   };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Label ids for references that are ids or exact names (case-insensitive), or a message naming the unknown ones. */
+export function resolveLabelRefs(refs: string[], b: Basics): string[] | string {
+  const ids: string[] = [];
+  const unknown: string[] = [];
+  for (const ref of refs) {
+    const label = UUID.test(ref.trim()) ? b.labels.find((l) => l.id === ref.trim()) : findLabelByName(b.labels, ref);
+    if (label) {
+      if (!ids.includes(label.id)) ids.push(label.id);
+    } else {
+      unknown.push(ref);
+    }
+  }
+  return unknown.length
+    ? `Unknown label${unknown.length > 1 ? "s" : ""}: ${unknown.map((r) => `“${clip(r, 60).text}”`).join(", ")}. Call list_labels, or create_label first.`
+    : ids;
+}
+
+export const labelRefsArg = z
+  .array(z.string().trim().min(1).max(100))
+  .max(12)
+  .describe("Label ids or exact label names (from list_labels)");
+
+/** Arguments of list_tasks / search_tasks that filter by label. */
+export const labelFilterShape = {
+  label_ids: z.array(z.uuid()).max(12).optional().describe("Only tasks with these labels (ids from list_labels)"),
+  label_names: z.array(z.string().trim().min(1).max(100)).max(12).optional().describe("Or the labels' exact names"),
+  label_mode: z.enum(["any", "all"]).default("any").describe("any (default): one of the labels is enough; all: every one"),
+  no_label: z.boolean().optional().describe("Only tasks without labels (with labels given: either passes)"),
+};
+
+export type LabelFilter = { labelIds: string[]; labelMode: LabelMode; noLabel: boolean };
+
+/** The label filter of the arguments, or a message when a label is unknown. */
+export function resolveLabelFilter(
+  args: { label_ids?: string[]; label_names?: string[]; label_mode: LabelMode; no_label?: boolean },
+  b: Basics,
+): LabelFilter | string {
+  const ids = resolveLabelRefs([...(args.label_ids ?? []), ...(args.label_names ?? [])], b);
+  if (typeof ids === "string") return ids;
+  return { labelIds: ids, labelMode: args.label_mode, noLabel: Boolean(args.no_label) };
 }
 
 export const weekdayOf = (date: ISODate) => WEEKDAY_LONG[isoWeekday(date) - 1];
@@ -111,15 +164,17 @@ export function fail(message: string): CallToolResult {
 }
 
 /** Postgres / PostgREST codes whose message is written for people (see 0008_mcp.sql). */
-const FRIENDLY_CODES = new Set(["MCPTI", "P0002", "22023", "23514", "23505"]);
+const FRIENDLY_CODES = new Set(["MCPTI", "P0002", "22023", "23514", "23505", LABELS_MAX_CODE]);
+const MISSING_CODES = new Set(["PGRST202", "42883", "PGRST205", "PGRST200", "42P01"]);
 
 /** Expected failures as a tool error the AI can act on; nothing secret is ever in these messages. */
 export function toolError(err: unknown, action: string): CallToolResult {
   if (isSubtasksOpenError(err)) return fail(`${SUBTASKS_OPEN_MESSAGE}: this task has open subtasks and the user's settings require finishing them first.`);
   if (err instanceof StoreError) {
     if (err.code && FRIENDLY_CODES.has(err.code)) return fail(err.message);
-    if (err.code === "PGRST202" || err.code === "42883") {
-      return fail("DayDitto's MCP database update isn't installed yet (migration 0008).");
+    // Missing function, table or relationship: a migration isn't applied.
+    if (err.code && MISSING_CODES.has(err.code)) {
+      return fail("DayDitto's database update for this isn't installed yet (migrations 0008 and 0010).");
     }
   }
   console.error(`MCP ${action} failed`, err instanceof StoreError ? err.code : err instanceof Error ? err.name : "unknown");

@@ -1,14 +1,18 @@
 import { createClient } from "../supabase/client";
 import { completionPatch } from "../rules";
-import type { RolloverResult, SearchHit } from "../types";
+import type { RolloverResult } from "../types";
 import {
+  LABEL_COLUMNS,
   LIST_COLUMNS,
   must,
   RECURRENCE_COLUMNS,
   SUBTASK_COLUMNS,
   TASK_SELECT,
+  toLabel,
+  toLabelSnapshot,
   toList,
   toRecurrence,
+  toSearchHit,
   toSettings,
   toSubtask,
   toTask,
@@ -45,6 +49,34 @@ export function createSupabaseStore(): PlannerStore {
       must(await sb.from("lists").delete().eq("id", id));
     },
 
+    async listLabels() {
+      return must(await sb.from("labels").select(LABEL_COLUMNS).order("position")).map(toLabel);
+    },
+    async createLabel(input) {
+      return toLabel(must(await sb.from("labels").insert(input).select(LABEL_COLUMNS).single()));
+    },
+    async updateLabel(id, patch) {
+      return toLabel(must(await sb.from("labels").update(patch).eq("id", id).select(LABEL_COLUMNS).single()));
+    },
+    async deleteLabel(id) {
+      return toLabelSnapshot(must(await sb.rpc("delete_label", { p_label: id })) as Row);
+    },
+    async mergeLabels(fromId, intoId) {
+      return toLabelSnapshot(must(await sb.rpc("merge_labels", { p_from: fromId, p_into: intoId })) as Row);
+    },
+    async restoreLabel(snapshot) {
+      must(await sb.rpc("restore_label", { p_snapshot: snapshot }));
+    },
+    async labelUsage() {
+      const rows = must(await sb.from("labels").select("id, task_labels(count)")) as Row[];
+      return Object.fromEntries(
+        rows.map((r) => [r.id as string, Number(((r.task_labels as Row[] | null) ?? [])[0]?.count ?? 0)]),
+      );
+    },
+    async setTaskLabels(taskId, labelIds) {
+      return must(await sb.rpc("set_task_labels", { p_task: taskId, p_label_ids: labelIds })) as string[];
+    },
+
     async listTasks({ from, to, includeUnscheduled }) {
       const [scheduled, unscheduled, dated] = await Promise.all([
         sb.from("tasks").select(TASK_SELECT).gte("scheduled_date", from).lte("scheduled_date", to),
@@ -63,8 +95,9 @@ export function createSupabaseStore(): PlannerStore {
     async getTask(id) {
       return toTask(must(await sb.from("tasks").select(TASK_SELECT).eq("id", id).single()));
     },
-    async createTask(input) {
-      return toTask(must(await sb.from("tasks").insert(input).select(TASK_SELECT).single()));
+    async createTask({ label_ids: labelIds = [], ...input }) {
+      const task = toTask(must(await sb.from("tasks").insert(input).select(TASK_SELECT).single()));
+      return labelIds.length ? { ...task, label_ids: await store.setTaskLabels(task.id, labelIds) } : task;
     },
     async lastListPosition(listId) {
       const rows = must(
@@ -156,15 +189,26 @@ export function createSupabaseStore(): PlannerStore {
         must(await sb.from("recurrences").update(patch).eq("id", id).select(RECURRENCE_COLUMNS).single()),
       );
     },
-    async updateFutureInstances(recurrenceId, afterDate, patch) {
-      must(
-        await sb
-          .from("tasks")
-          .update(patch)
-          .eq("recurrence_id", recurrenceId)
-          .gt("scheduled_date", afterDate)
-          .eq("done", false),
-      );
+    async updateFutureInstances(recurrenceId, afterDate, { label_ids: labelIds, ...content }) {
+      if (Object.keys(content).length) {
+        must(
+          await sb
+            .from("tasks")
+            .update(content)
+            .eq("recurrence_id", recurrenceId)
+            .gt("scheduled_date", afterDate)
+            .eq("done", false),
+        );
+      }
+      if (labelIds) {
+        must(
+          await sb.rpc("set_future_instance_labels", {
+            p_recurrence: recurrenceId,
+            p_after: afterDate,
+            p_label_ids: labelIds,
+          }),
+        );
+      }
     },
     async deleteOpenInstances(recurrenceId, fromDate) {
       must(
@@ -218,27 +262,12 @@ export function createSupabaseStore(): PlannerStore {
           p_from: f.from,
           p_to: f.to,
           p_unscheduled: f.unscheduled,
+          p_label_ids: f.labelIds.length ? f.labelIds : null,
+          p_label_mode: f.labelMode,
+          p_no_label: f.noLabel,
         }),
       ) as Row[];
-      return rows.map(
-        (r): SearchHit => ({
-          id: r.id as string,
-          title: r.title as string,
-          notes_text: (r.notes_text as string) ?? "",
-          list_id: (r.list_id as string | null) ?? null,
-          scheduled_date: (r.scheduled_date as string | null) ?? null,
-          done: Boolean(r.done),
-          recurrence_id: (r.recurrence_id as string | null) ?? null,
-          subtask: r.match_subtask_id
-            ? {
-                id: r.match_subtask_id as string,
-                title: r.match_subtask_title as string,
-                notes_text: (r.match_subtask_notes_text as string | null) ?? "",
-                scheduled_date: (r.match_subtask_date as string | null) ?? null,
-              }
-            : null,
-        }),
-      );
+      return rows.map(toSearchHit);
     },
 
     async refresh() {

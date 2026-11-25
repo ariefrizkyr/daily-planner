@@ -3,7 +3,7 @@
 import { ChevronLeft, ChevronRight, Focus, PanelLeft, Settings, X } from "lucide-react";
 import { FilterPopover } from "@/components/search/filter-popover";
 import { SearchBar } from "@/components/search/search-bar";
-import { useSearchState } from "@/components/search/use-search-state";
+import { useSearchState } from "@/components/search/search-state";
 import { Logo } from "@/components/logo";
 import { IconButton } from "@/components/ui/icon-button";
 import { usePlannerState, useShownWeekdays, useWeekStart } from "@/hooks/planner/provider";

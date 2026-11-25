@@ -2,6 +2,7 @@
 
 import { X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { LABELS_SECTION_ID, LabelsSettings } from "@/components/labels/labels-settings";
 import { ThemeChoice } from "@/components/theme-choice";
 import { IconButton } from "@/components/ui/icon-button";
 import { usePlanner, usePlannerState } from "@/hooks/planner/provider";
@@ -40,12 +41,13 @@ function SettingsPanel() {
   const close = useCallback(() => setSettingsOpen(false), [setSettingsOpen]);
   useFocusTrap(panelRef, true, close);
 
-  // Deep link (?settings=mcp): scroll to that section once, then drop the parameter.
+  // Deep link (?settings=labels, ?settings=mcp): scroll to that section once, then drop the parameter.
   const ready = settings !== null;
   useEffect(() => {
     if (!ready) return;
     const section = new URLSearchParams(window.location.search).get(SETTINGS_PARAM);
-    if (section === "mcp") document.getElementById(MCP_SECTION_ID)?.scrollIntoView({ block: "start" });
+    const target = section === "labels" ? LABELS_SECTION_ID : section === "mcp" ? MCP_SECTION_ID : null;
+    if (target) document.getElementById(target)?.scrollIntoView({ block: "start" });
     if (section !== null) replaceQuery((p) => p.delete(SETTINGS_PARAM));
   }, [ready]);
 
@@ -210,6 +212,8 @@ function SettingsPanel() {
               <ThemeChoice />
             </div>
           </section>
+
+          <LabelsSettings />
 
           <McpSettings />
         </div>

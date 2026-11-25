@@ -1,7 +1,9 @@
 "use client";
 
-import { CalendarDays, ChevronLeft, CornerDownRight, MoreHorizontal, Sun, Sunrise, Trash2 } from "lucide-react";
+import { CalendarDays, ChevronLeft, CornerDownRight, MoreHorizontal, Sun, Sunrise, Tag, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type Ref } from "react";
+import { LabelPicker } from "@/components/labels/label-picker";
+import { useTaskLabelEditing } from "@/components/labels/labels-field";
 import { DeleteSection } from "@/components/task/delete-section";
 import { DatePicker } from "@/components/ui/date-picker";
 import { IconButton } from "@/components/ui/icon-button";
@@ -30,7 +32,8 @@ export function MoveMenu({ task, ref, onOpenChange }: MoveMenuProps) {
   const weekStart = useWeekStart();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const scopeRef = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<"menu" | "date" | "nest" | "deleteScope">("menu");
+  const [view, setView] = useState<"menu" | "date" | "nest" | "labels" | "deleteScope">("menu");
+  const labelEditing = useTaskLabelEditing(task);
   const [armed, setArmed] = useArmed();
   const { open, point, openAt, close } = useCardMenu(ref, onOpenChange, () => {
     setView("menu");
@@ -90,6 +93,18 @@ export function MoveMenu({ task, ref, onOpenChange }: MoveMenuProps) {
               void nestTask(task.id, parent.id);
             }}
           />
+        ) : view === "labels" ? (
+          <div className="flex flex-col gap-1">
+            <button type="button" className={menuItemMuted} onClick={() => setView("menu")}>
+              <ChevronLeft size={16} aria-hidden /> Back
+            </button>
+            <LabelPicker
+              selected={task.label_ids}
+              onToggle={labelEditing.toggle}
+              onCreate={(name) => void labelEditing.create(name)}
+              label={`Labels of “${task.title}”`}
+            />
+          </div>
         ) : view === "deleteScope" ? (
           <div ref={scopeRef}>
             <DeleteSection
@@ -126,6 +141,12 @@ export function MoveMenu({ task, ref, onOpenChange }: MoveMenuProps) {
               </button>
             ))}
             <div className={menuDivider} />
+            <button type="button" className={menuItemMuted} onClick={() => setView("labels")}>
+              <Tag size={16} aria-hidden /> Labels…
+              {task.label_ids.length > 0 && (
+                <span className="ml-auto text-xs tabular-nums text-ink-faint">{task.label_ids.length}</span>
+              )}
+            </button>
             {!recurring && (
               <button type="button" className={menuItemMuted} onClick={() => setView("nest")}>
                 <CornerDownRight size={16} aria-hidden /> Make subtask of…

@@ -2,6 +2,7 @@
 
 import { Repeat, X } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
+import { LabelsField } from "@/components/labels/labels-field";
 import { CheckButton } from "@/components/ui/check-button";
 import { IconButton } from "@/components/ui/icon-button";
 import { usePlanner, usePlannerState, useTask, useWeekStart } from "@/hooks/planner/provider";
@@ -134,6 +135,7 @@ function DetailsDialog({ task, focusSubtaskId }: { task: Task; focusSubtaskId: s
 
           <div className="flex flex-col gap-2.5">
             <TaskMetaFields task={task} />
+            <LabelsField task={task} onChanged={editedRecurring} />
             {today && (
               <RepeatPicker
                 key={recurrence ? `${recurrence.id}:${recurrence.rrule}:${recurrence.until}` : "none"}

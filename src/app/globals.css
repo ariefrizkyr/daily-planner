@@ -61,6 +61,15 @@
   --tint-sand-ink: #7d6a45;
   --tint-clay: #f0e2d8;
   --tint-clay-ink: #87604a;
+  /* Label-only tints (labels use every tint above too). */
+  --tint-teal: #dceceb;
+  --tint-teal-ink: #44706d;
+  --tint-plum: #efe2ec;
+  --tint-plum-ink: #7d5672;
+  --tint-butter: #f4ecc9;
+  --tint-butter-ink: #736023;
+  --tint-slate: #e3e6ea;
+  --tint-slate-ink: #5a6470;
 
   color-scheme: light;
 }
@@ -101,6 +110,14 @@
   --tint-sand-ink: #d6c39b;
   --tint-clay: #3c3029;
   --tint-clay-ink: #d7b29a;
+  --tint-teal: #283a39;
+  --tint-teal-ink: #9ccbc6;
+  --tint-plum: #3b2d38;
+  --tint-plum-ink: #d4b0c9;
+  --tint-butter: #3b3624;
+  --tint-butter-ink: #dccb8a;
+  --tint-slate: #2f3338;
+  --tint-slate-ink: #b4bcc6;
 
   color-scheme: dark;
 }

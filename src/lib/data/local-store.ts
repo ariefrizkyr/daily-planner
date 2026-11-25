@@ -1,5 +1,13 @@
 import { browserTimeZone, plannerToday } from "../dates";
-import { StoreError, SUBTASKS_OPEN_CODE, SUBTASKS_OPEN_MESSAGE } from "../errors";
+import {
+  LABELS_MAX_CODE,
+  LABELS_MAX_MESSAGE,
+  StoreError,
+  SUBTASKS_OPEN_CODE,
+  SUBTASKS_OPEN_MESSAGE,
+  UNIQUE_VIOLATION_CODE,
+} from "../errors";
+import { cleanLabelName, findLabelByName, orderLabelIds } from "../labels";
 import { occurrencesBetween } from "../recurrence";
 import {
   completionPatch,
@@ -16,16 +24,31 @@ import {
   REPEATING_SUBTASK_DATE_MESSAGE,
 } from "../rules";
 import { searchHit } from "../search";
-import type { ISODate, Recurrence, SearchHit, Subtask, Task, TaskPatch } from "../types";
+import {
+  LABELS_PER_TASK_MAX,
+  type ISODate,
+  type Label,
+  type LabelSnapshot,
+  type Recurrence,
+  type SearchHit,
+  type Subtask,
+  type Task,
+  type TaskPatch,
+} from "../types";
 import { createSeed, type LocalData } from "./seed";
 import type { PlannerStore } from "./store";
 
 // Demo-mode store: in-memory, persisted to localStorage, seeded with sample
 // data. Applies the same rules as the SQL triggers, constraints and RPCs.
 
-// v7: subtask notes, dates and the completion settings (v6: work days only, v5: week start,
-// v4: nesting, promoting and undo). Older demo data is reseeded.
-const STORAGE_KEY = "daily-planner:demo:v7";
+// v8: labels (v7: subtask notes, dates and the completion settings, v6: work days only,
+// v5: week start, v4: nesting, promoting and undo). Older demo data is reseeded.
+const STORAGE_KEY = "daily-planner:demo:v8";
+
+/** Mirrors the per-task limit of `task_labels_guard`. */
+function assertLabelCount(ids: string[]) {
+  if (ids.length > LABELS_PER_TASK_MAX) throw new StoreError(LABELS_MAX_MESSAGE, LABELS_MAX_CODE);
+}
 
 function assertPlacement(task: Pick<Task, "scheduled_date" | "list_id">) {
   if (!hasValidPlacement(task)) throw new Error("A task is either scheduled or in a list");
@@ -121,6 +144,33 @@ export function createLocalStore(): PlannerStore {
     throw new Error("Subtask not found");
   };
 
+  const findLabel = (id: string): Label => {
+    const label = data.labels.find((l) => l.id === id);
+    if (!label) throw new Error("Label not found");
+    return label;
+  };
+  /** Mirrors `labels_name_check` and the unique (user, lower(name)) index. */
+  const checkLabelName = (name: string, exceptId?: string): string => {
+    const clean = cleanLabelName(name);
+    if (!clean || clean !== name) throw new Error("Give the label a name of up to 40 characters");
+    const taken = findLabelByName(data.labels, clean);
+    if (taken && taken.id !== exceptId) throw new StoreError("A label with that name already exists", UNIQUE_VIOLATION_CODE);
+    return clean;
+  };
+  /** The existing labels among `ids` in display order (`restore_task` / `materialize_recurrences` drop the rest). */
+  const knownLabels = (ids: string[]) => orderLabelIds(ids, data.labels);
+  const snapshotOf = (label: Label): LabelSnapshot => ({
+    label: clone(label),
+    task_ids: data.tasks.filter((t) => t.label_ids.includes(label.id)).map((t) => t.id),
+    recurrence_ids: data.recurrences.filter((r) => r.label_ids.includes(label.id)).map((r) => r.id),
+  });
+  /** Takes the label off every task and repeat rule, then deletes it. */
+  const dropLabel = (id: string) => {
+    data.tasks.forEach((t) => (t.label_ids = t.label_ids.filter((l) => l !== id)));
+    data.recurrences.forEach((r) => (r.label_ids = r.label_ids.filter((l) => l !== id)));
+    data.labels = data.labels.filter((l) => l.id !== id);
+  };
+
   const store: PlannerStore = {
     async getSettings() {
       return clone(data.settings);
@@ -163,6 +213,78 @@ export function createLocalStore(): PlannerStore {
       save();
     },
 
+    async listLabels() {
+      return clone([...data.labels].sort((a, b) => a.position - b.position));
+    },
+    async createLabel(input) {
+      const label: Label = { ...input, id: newId(), name: checkLabelName(input.name) };
+      data.labels.push(label);
+      save();
+      return clone(label);
+    },
+    async updateLabel(id, patch) {
+      const label = findLabel(id);
+      if (patch.name !== undefined) checkLabelName(patch.name, id);
+      Object.assign(label, patch);
+      save();
+      return clone(label);
+    },
+    async deleteLabel(id) {
+      const snapshot = snapshotOf(findLabel(id));
+      dropLabel(id);
+      save();
+      return snapshot;
+    },
+    async mergeLabels(fromId, intoId) {
+      if (fromId === intoId) throw new Error("Pick two different labels");
+      findLabel(intoId);
+      const snapshot = snapshotOf(findLabel(fromId));
+      const addedTasks = data.tasks.filter((t) => t.label_ids.includes(fromId) && !t.label_ids.includes(intoId));
+      const addedRecurrences = data.recurrences.filter((r) => r.label_ids.includes(fromId) && !r.label_ids.includes(intoId));
+      addedTasks.forEach((t) => t.label_ids.push(intoId));
+      addedRecurrences.forEach((r) => r.label_ids.push(intoId));
+      dropLabel(fromId);
+      save();
+      return {
+        ...snapshot,
+        merged_into: { id: intoId, task_ids: addedTasks.map((t) => t.id), recurrence_ids: addedRecurrences.map((r) => r.id) },
+      };
+    },
+    async restoreLabel({ label, task_ids, recurrence_ids, merged_into }) {
+      if (data.labels.some((l) => l.id === label.id)) throw new Error("Label already exists");
+      if (merged_into) {
+        const unlink = (owner: { id: string; label_ids: string[] }, ids: string[]) => {
+          if (ids.includes(owner.id)) owner.label_ids = owner.label_ids.filter((l) => l !== merged_into.id);
+        };
+        data.tasks.forEach((t) => unlink(t, merged_into.task_ids));
+        data.recurrences.forEach((r) => unlink(r, merged_into.recurrence_ids));
+      }
+      data.labels.push({ ...clone(label), name: checkLabelName(label.name) });
+      // Like `restore_label`: owners that are gone or already at the limit are skipped.
+      const relink = (owner: { id: string; label_ids: string[] }, ids: string[]) => {
+        if (ids.includes(owner.id) && owner.label_ids.length < LABELS_PER_TASK_MAX) {
+          owner.label_ids = knownLabels([...owner.label_ids, label.id]);
+        }
+      };
+      data.tasks.forEach((t) => relink(t, task_ids));
+      data.recurrences.forEach((r) => relink(r, recurrence_ids));
+      save();
+    },
+    async labelUsage() {
+      return Object.fromEntries(
+        data.labels.map((l) => [l.id, data.tasks.filter((t) => t.label_ids.includes(l.id)).length]),
+      );
+    },
+    async setTaskLabels(taskId, labelIds) {
+      const task = findTask(taskId);
+      const next = [...new Set(labelIds)];
+      assertLabelCount(next);
+      if (next.some((id) => !data.labels.some((l) => l.id === id))) throw new Error("Label not found");
+      task.label_ids = knownLabels(next);
+      save();
+      return [...task.label_ids];
+    },
+
     async listTasks({ from, to, includeUnscheduled }) {
       const inWindow = (date: ISODate | null) => date !== null && date >= from && date <= to;
       return clone(
@@ -181,6 +303,8 @@ export function createLocalStore(): PlannerStore {
     async createTask(input) {
       if (!input.title.trim()) throw new Error("Title cannot be empty");
       assertPlacement(input);
+      const labelIds = [...new Set(input.label_ids ?? [])];
+      assertLabelCount(labelIds);
       const task: Task = {
         id: newId(),
         list_id: input.list_id,
@@ -195,6 +319,7 @@ export function createLocalStore(): PlannerStore {
         recurrence_id: input.recurrence_id ?? null,
         created_at: new Date().toISOString(),
         subtasks: [],
+        label_ids: knownLabels(labelIds),
       };
       data.tasks.push(task);
       save();
@@ -247,6 +372,7 @@ export function createLocalStore(): PlannerStore {
       if (duplicate) throw new Error("That occurrence already exists");
       const restored = clone(task);
       restored.list_id = listFor(restored.scheduled_date, restored.list_id);
+      restored.label_ids = knownLabels(restored.label_ids ?? []).slice(0, LABELS_PER_TASK_MAX);
       if (restored.recurrence_id && !data.recurrences.some((r) => r.id === restored.recurrence_id)) {
         restored.recurrence_id = null;
       }
@@ -325,6 +451,7 @@ export function createLocalStore(): PlannerStore {
         recurrence_id: null,
         created_at: new Date().toISOString(),
         subtasks: [],
+        label_ids: [],
       };
       assertPlacement(task);
       data.tasks.push(task);
@@ -370,9 +497,10 @@ export function createLocalStore(): PlannerStore {
       return clone(rec);
     },
     async updateFutureInstances(recurrenceId, afterDate, patch) {
+      const labels = patch.label_ids && { label_ids: knownLabels(patch.label_ids) };
       data.tasks
         .filter((t) => t.recurrence_id === recurrenceId && !t.done && (t.scheduled_date ?? "") > afterDate)
-        .forEach((t) => Object.assign(t, patch));
+        .forEach((t) => Object.assign(t, patch, labels));
       save();
     },
     async deleteOpenInstances(recurrenceId, fromDate) {
@@ -401,6 +529,7 @@ export function createLocalStore(): PlannerStore {
             recurrence_id: rec.id,
             created_at: new Date().toISOString(),
             subtasks: [],
+            label_ids: knownLabels(rec.label_ids),
           });
           created += 1;
         }
@@ -442,7 +571,7 @@ export function createLocalStore(): PlannerStore {
     async search(query, filters) {
       const q = query.trim().toLowerCase();
       return data.tasks
-        .map((t) => searchHit(t, query, filters))
+        .map((t) => searchHit(t, query, filters, data.labels))
         .filter((hit): hit is SearchHit => hit !== null)
         .sort((a, b) => {
           const titleRank = Number(b.title.toLowerCase().includes(q)) - Number(a.title.toLowerCase().includes(q));

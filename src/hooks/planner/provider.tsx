@@ -42,7 +42,7 @@ export function PlannerProvider({ children, fallback }: { children: ReactNode; f
   const [actions, setActions] = useState<PlannerActions | null>(null);
 
   // Initial load: settings (timezone on first login), auto rollover (when on),
-  // recurring instances for the window, then lists/tasks.
+  // recurring instances for the window, then lists/labels/tasks.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -54,15 +54,16 @@ export function PlannerProvider({ children, fallback }: { children: ReactNode; f
         const today = plannerToday(settings.timezone, settings.rollover_time);
         const range = { from: addDays(today, -INITIAL_SPAN), to: addDays(today, INITIAL_SPAN) };
         await store.materialize(today, range.to);
-        const [lists, recurrences, tasks, fresh] = await Promise.all([
+        const [lists, labels, recurrences, tasks, fresh] = await Promise.all([
           store.listLists(),
+          store.listLabels(),
           store.listRecurrences(),
           store.listTasks({ ...range, includeUnscheduled: true }),
           store.getSettings(),
         ]);
         if (cancelled) return;
         container.dispatch({ type: "todaySet", today });
-        container.dispatch({ type: "loaded", lists, recurrences, tasks, settings: fresh, range });
+        container.dispatch({ type: "loaded", lists, labels, recurrences, tasks, settings: fresh, range });
         setActions(createActions({ store, dispatch: container.dispatch, get: container.get }));
       } catch (err) {
         if (!cancelled) {

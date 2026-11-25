@@ -1,4 +1,5 @@
-import type { ISODate, SearchFilters, SearchHit, Task } from "./types";
+import { hasLabelFilter, matchesLabelFilter } from "./labels";
+import type { ISODate, Label, SearchFilters, SearchHit, Task } from "./types";
 
 export const EMPTY_FILTERS: SearchFilters = {
   status: "all",
@@ -8,19 +9,25 @@ export const EMPTY_FILTERS: SearchFilters = {
   unscheduled: false,
   from: null,
   to: null,
+  labelIds: [],
+  labelMode: "any",
+  noLabel: false,
 };
 
-export function hasActiveFilters(f: SearchFilters): boolean {
-  return (
-    f.status !== "all" ||
-    f.listIds.length > 0 ||
-    f.hasSubtasks ||
-    f.recurringOnly ||
-    f.unscheduled ||
-    f.from !== null ||
-    f.to !== null
-  );
+/** How many filters are set (a date range and the label choice count once each): the filter button's badge. */
+export function activeFilterCount(f: SearchFilters): number {
+  return [
+    f.status !== "all",
+    f.listIds.length > 0,
+    f.hasSubtasks,
+    f.recurringOnly,
+    f.unscheduled,
+    f.from !== null || f.to !== null,
+    hasLabelFilter(f),
+  ].filter(Boolean).length;
 }
+
+export const hasActiveFilters = (f: SearchFilters): boolean => activeFilterCount(f) > 0;
 
 const inRange = (date: ISODate | null, f: SearchFilters): boolean =>
   date !== null && (!f.from || date >= f.from) && (!f.to || date <= f.to);
@@ -28,12 +35,16 @@ const inRange = (date: ISODate | null, f: SearchFilters): boolean =>
 /**
  * In-memory equivalent of the `search_tasks` RPC (used by the demo store): the
  * hit for `task`, or null when it doesn't match. The query also looks at
- * subtask titles and notes; the first matching subtask (preferring one
- * scheduled inside the date filter) is reported, and a scheduled subtask
- * inside the date filter lets its parent through.
+ * subtask titles and notes and at the task's label names (`labels`: all of
+ * the user's); the first matching subtask (preferring one scheduled inside the
+ * date filter) is reported, and a scheduled subtask inside the date filter
+ * lets its parent through.
  */
-export function searchHit(task: Task, query: string, f: SearchFilters): SearchHit | null {
+export function searchHit(task: Task, query: string, f: SearchFilters, labels: Label[]): SearchHit | null {
   const q = query.trim().toLowerCase();
+  const labelQuery = q.replace(/^#/, "");
+  const labelMatch =
+    q !== "" && labels.some((l) => task.label_ids.includes(l.id) && l.name.toLowerCase().includes(labelQuery));
   const dated = f.from !== null || f.to !== null;
   const ordered = [...task.subtasks].sort((a, b) => a.position - b.position);
   const candidates = ordered.filter((s) =>
@@ -43,7 +54,8 @@ export function searchHit(task: Task, query: string, f: SearchFilters): SearchHi
   );
   const match = candidates.find((s) => inRange(s.scheduled_date, f)) ?? candidates[0] ?? null;
 
-  if (q && !match && ![task.title, task.notes_text].some((h) => h.toLowerCase().includes(q))) return null;
+  if (q && !match && !labelMatch && ![task.title, task.notes_text].some((h) => h.toLowerCase().includes(q))) return null;
+  if (!matchesLabelFilter(task.label_ids, f)) return null;
   if (f.status === "open" && task.done) return null;
   if (f.status === "done" && !task.done) return null;
   if (f.listIds.length && (task.list_id === null || !f.listIds.includes(task.list_id))) return null;
@@ -67,6 +79,7 @@ export function searchHit(task: Task, query: string, f: SearchFilters): SearchHi
       notes_text: match.notes_text,
       scheduled_date: match.scheduled_date,
     },
+    label_ids: task.label_ids,
   };
 }
 

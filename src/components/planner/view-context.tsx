@@ -42,7 +42,7 @@ const ViewContext = createContext<ViewContextValue | null>(null);
 
 const FOCUS_KEY = "daily-planner:focus";
 
-/** `?settings=mcp` opens Settings at that section (the dialog drops the parameter). */
+/** `?settings=labels` / `?settings=mcp` opens Settings at that section (the dialog drops the parameter). */
 export const SETTINGS_PARAM = "settings";
 
 const settingsLinked = () =>

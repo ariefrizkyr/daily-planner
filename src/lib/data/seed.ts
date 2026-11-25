@@ -3,6 +3,7 @@ import { notesToText } from "../notes";
 import { POSITION_STEP } from "../position";
 import {
   DEFAULT_WORK_DAYS,
+  type Label,
   type NotesDoc,
   type PlannerList,
   type Recurrence,
@@ -13,6 +14,7 @@ import {
 
 export interface LocalData {
   lists: PlannerList[];
+  labels: Label[];
   tasks: Task[];
   recurrences: Recurrence[];
   settings: UserSettings;
@@ -41,6 +43,12 @@ export function createSeed(today: string): LocalData {
     { id: ids.personal, name: "Personal", emoji: "🌿", color: "sage", is_default: false, position: 2 },
     { id: ids.reading, name: "Reading", emoji: "📚", color: "lavender", is_default: false, position: 3 },
   ];
+  const labelIds = { deepWork: "label-deep-work", errands: "label-errands", waiting: "label-waiting" };
+  const labels: Label[] = [
+    { id: labelIds.deepWork, name: "Deep work", color: "sky", position: POSITION_STEP },
+    { id: labelIds.errands, name: "Errands", color: "clay", position: 2 * POSITION_STEP },
+    { id: labelIds.waiting, name: "Waiting", color: "lavender", position: 3 * POSITION_STEP },
+  ];
 
   let counter = 0;
   // Pass `list_id` for unscheduled tasks, `scheduled_date` for scheduled ones.
@@ -60,6 +68,7 @@ export function createSeed(today: string): LocalData {
       rolled_over_count: 0,
       recurrence_id: null,
       created_at: now,
+      label_ids: [],
       ...partial,
       subtasks: (partial.subtasks ?? []).map((s, i) => ({ ...s, task_id: id, position: (i + 1) * POSITION_STEP })),
     };
@@ -116,13 +125,14 @@ export function createSeed(today: string): LocalData {
       ],
     }),
     task({ title: "Look into a standing desk", list_id: ids.brainDump, notes: { type: "doc", content: [para(text("Budget around 400, needs a cable tray."))] } }),
-    task({ title: "Call the dentist", list_id: ids.personal }),
+    task({ title: "Call the dentist", list_id: ids.personal, label_ids: [labelIds.errands] }),
     task({ title: "Read “The Overstory”", list_id: ids.reading }),
-    task({ title: "Draft the team offsite agenda", list_id: ids.work }),
+    task({ title: "Draft the team offsite agenda", list_id: ids.work, label_ids: [labelIds.deepWork] }),
     task({
       title: "Quarterly planning prep",
       scheduled_date: today,
       notes: planNotes,
+      label_ids: [labelIds.deepWork],
       subtasks: [
         sub("sub-1", "Collect metrics", true),
         sub("sub-2", "Book a room", false, {
@@ -133,8 +143,14 @@ export function createSeed(today: string): LocalData {
         sub("sub-3", "Send invite"),
       ],
     }),
-    task({ title: "Reply to Sam about the offsite", scheduled_date: today, done: true, done_at: now }),
-    task({ title: "Pick up dry cleaning", scheduled_date: today }),
+    task({
+      title: "Reply to Sam about the offsite",
+      scheduled_date: today,
+      done: true,
+      done_at: now,
+      label_ids: [labelIds.waiting],
+    }),
+    task({ title: "Pick up dry cleaning", scheduled_date: today, label_ids: [labelIds.errands] }),
     task({ title: "Update the onboarding checklist", scheduled_date: addDays(today, -1), rolled_over_count: 3 }),
     task({ title: "Water the herbs", scheduled_date: addDays(today, -1), done: true, done_at: now }),
     task({
@@ -156,6 +172,7 @@ export function createSeed(today: string): LocalData {
       title: "Morning stretch",
       notes: null,
       notes_text: "",
+      label_ids: [],
     },
     {
       id: "rec-review",
@@ -167,6 +184,7 @@ export function createSeed(today: string): LocalData {
       title: "Weekly review",
       notes: { type: "doc", content: [bullets(item(para(text("Inbox zero"))), item(para(text("Plan next week"))))] },
       notes_text: "Inbox zero\nPlan next week",
+      label_ids: [labelIds.deepWork],
     },
   ];
 
@@ -185,5 +203,5 @@ export function createSeed(today: string): LocalData {
     last_closed_date: null,
   };
 
-  return { lists, tasks, recurrences, settings };
+  return { lists, labels, tasks, recurrences, settings };
 }

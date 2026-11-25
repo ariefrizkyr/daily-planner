@@ -2,6 +2,7 @@
 
 import { CheckCircle2, Repeat, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { LabelChips } from "@/components/labels/label-chip";
 import { Popover } from "@/components/ui/popover";
 import { ListLabel } from "@/components/planner/list-label";
 import { useView } from "@/components/planner/view-context";
@@ -198,7 +199,7 @@ export function SearchBar({ query, filters, onQueryChange, compact = false }: Se
                           {marked}
                         </span>
                       )}
-                      <span className="flex items-center gap-2 text-xs text-ink-faint">
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-faint">
                         {hit.scheduled_date ? (
                           <span>{today ? relativeDayLabel(hit.scheduled_date, today) : hit.scheduled_date}</span>
                         ) : list ? (
@@ -206,6 +207,7 @@ export function SearchBar({ query, filters, onQueryChange, compact = false }: Se
                         ) : (
                           <span>Unscheduled</span>
                         )}
+                        <LabelChips ids={hit.label_ids} />
                       </span>
                     </button>
                   </li>

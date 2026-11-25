@@ -1,4 +1,5 @@
-import type { ISODate, PlannerList, Recurrence, Task, UserSettings } from "@/lib/types";
+import { byLabelOrder } from "@/lib/labels";
+import type { ISODate, Label, PlannerList, Recurrence, Task, UserSettings } from "@/lib/types";
 import { isTempId } from "./core";
 
 export interface DateRange {
@@ -22,6 +23,8 @@ export interface PlannerState {
   status: "loading" | "ready" | "error";
   loadError: string | null;
   lists: PlannerList[];
+  /** The user's labels in display order. */
+  labels: Label[];
   tasks: Record<string, Task>;
   recurrences: Record<string, Recurrence>;
   settings: UserSettings | null;
@@ -39,6 +42,7 @@ export const initialState: PlannerState = {
   status: "loading",
   loadError: null,
   lists: [],
+  labels: [],
   tasks: {},
   recurrences: {},
   settings: null,
@@ -54,6 +58,7 @@ export type Action =
   | {
       type: "loaded";
       lists: PlannerList[];
+      labels: Label[];
       tasks: Task[];
       recurrences: Recurrence[];
       settings: UserSettings;
@@ -66,13 +71,18 @@ export type Action =
   | { type: "tasksRefreshed"; tasks: Task[]; before: Record<string, Task> }
   /** A reload of the lists that started when they were `before` (see `refreshed`). */
   | { type: "listsRefreshed"; lists: PlannerList[]; before: PlannerList[] }
+  /** A reload of the labels that started when they were `before` (see `refreshed`). */
+  | { type: "labelsRefreshed"; labels: Label[]; before: Label[] }
   | { type: "taskPatched"; id: string; patch: Partial<Task> }
-  /** Server copy of a task; keeps local subtasks (they sync separately). */
+  /** Server copy of a task; keeps local subtasks and labels (they sync separately). */
   | { type: "taskSynced"; task: Task }
   | { type: "taskReplaced"; tempId: string; task: Task }
   | { type: "tasksRemoved"; ids: string[] }
   | { type: "listUpserted"; list: PlannerList }
   | { type: "listRemoved"; id: string }
+  | { type: "labelUpserted"; label: Label }
+  /** The label is gone: the loaded tasks lose it too. */
+  | { type: "labelRemoved"; id: string }
   | { type: "recurrenceUpserted"; recurrence: Recurrence }
   | { type: "settingsSet"; settings: UserSettings }
   | { type: "rangeSet"; range: DateRange }
@@ -124,6 +134,7 @@ export function reducer(state: PlannerState, action: Action): PlannerState {
         ...state,
         status: "ready",
         lists: action.lists,
+        labels: [...action.labels].sort(byLabelOrder),
         tasks: byId(action.tasks),
         recurrences: byId(action.recurrences),
         settings: action.settings,
@@ -152,6 +163,10 @@ export function reducer(state: PlannerState, action: Action): PlannerState {
       const fallback = lists.find((l) => l.is_default) ?? lists[0];
       return { ...state, lists, activeListId: kept ? state.activeListId : (fallback?.id ?? null) };
     }
+    case "labelsRefreshed": {
+      const merged = refreshed(byId(state.labels), byId(action.before), action.labels, () => false);
+      return merged ? { ...state, labels: Object.values(merged).sort(byLabelOrder) } : state;
+    }
     case "taskPatched": {
       const current = state.tasks[action.id];
       if (!current) return state;
@@ -162,7 +177,10 @@ export function reducer(state: PlannerState, action: Action): PlannerState {
       if (!current) return state;
       return {
         ...state,
-        tasks: { ...state.tasks, [action.task.id]: { ...action.task, subtasks: current.subtasks } },
+        tasks: {
+          ...state.tasks,
+          [action.task.id]: { ...action.task, subtasks: current.subtasks, label_ids: current.label_ids },
+        },
       };
     }
     case "taskReplaced": {
@@ -202,6 +220,18 @@ export function reducer(state: PlannerState, action: Action): PlannerState {
         activeListId: state.activeListId === action.id ? (fallback?.id ?? null) : state.activeListId,
         openTaskId: closed ? null : state.openTaskId,
       };
+    }
+    case "labelUpserted": {
+      const labels = [...state.labels.filter((l) => l.id !== action.label.id), action.label];
+      return { ...state, labels: labels.sort(byLabelOrder) };
+    }
+    case "labelRemoved": {
+      const tasks = Object.fromEntries(
+        Object.entries(state.tasks).map(([id, t]) =>
+          t.label_ids.includes(action.id) ? [id, { ...t, label_ids: t.label_ids.filter((l) => l !== action.id) }] : [id, t],
+        ),
+      );
+      return { ...state, labels: state.labels.filter((l) => l.id !== action.id), tasks };
     }
     case "recurrenceUpserted":
       return { ...state, recurrences: { ...state.recurrences, [action.recurrence.id]: action.recurrence } };
